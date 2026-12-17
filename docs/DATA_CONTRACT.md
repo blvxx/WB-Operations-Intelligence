@@ -79,10 +79,17 @@ Example:
 
 ## Raw API staging
 
-Wildberries API JSON exports can be preserved separately in the local `api_staging_pages` table. This is a raw staging layer only: it does not convert provider values into the canonical tables. The API response's `quantity`, status, identifiers and money fields must be interpreted using the exact endpoint contract and token category before normalization. The staging SHA-256 identifies the canonical export content, while `fetched_at` and request metadata preserve provenance.
+Wildberries API JSON exports can be preserved separately in the local `api_staging_pages` table. This is a raw staging layer only: it does not convert provider values into the canonical tables. The API response's `quantity`, status, identifiers and money fields must be interpreted using the exact endpoint contract and token category before normalization. The staging SHA-256 identifies the stable page identity (source + request parameters + item records), excluding fetch time and display notes so a later retrieval of the same page remains idempotent. The original raw payload, UTC-normalized `fetched_at` and request metadata preserve provenance.
 
 Staged pages are deduplicated by checksum and remain separate from the normalized sales, orders, stock snapshots and inventory movements. Staging metadata is exposed through `GET /api/v1/source-staging`; raw payloads are not exposed through the API.
 
 ## Important boundaries
 
 The normalized contract is an internal canonical format. It is not a claim that Wildberries exports use these exact headers or semantics. A future WB provider adapter must map official response fields to this contract and preserve source identifiers, source timestamps, currency, report periods and ingestion metadata.
+
+
+The raw staging boundary rejects common credential-field aliases, non-standard JSON NaN/Infinity values, files larger than 100 MiB and pages larger than 250,000 records. It does not expose raw payloads through the HTTP API.
+
+The reconciliation API separates two meanings:
+- `status` says whether the source scope is verifiable (`not_verifiable`, `partially_verifiable`, or `verified`).
+- `reconciliation_passed` is `true` only when every required pair can be checked and all pairs balance; it is `false` when a discrepancy or unverifiable pair exists, and `null` when the source is globally insufficient for reconciliation.

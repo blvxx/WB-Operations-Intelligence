@@ -18,6 +18,7 @@
 - [x] Add mocked HTTP contract tests for the provider client
 - [x] Add a read-only token-based client for Statistics orders / sales and Analytics WB / seller stock endpoints
 - [x] Add one-page CLI exports to local JSON without storing the token
+- [x] Add generic checksum-addressed raw API page staging with source, request and fetch provenance
 - [ ] Normalize raw provider pages into source-specific staging tables
 - [ ] Persist source IDs, report IDs, source timestamps, report windows and durable cursors
 - [ ] Orchestrate pagination, token-specific rate limits, retries and idempotent imports
