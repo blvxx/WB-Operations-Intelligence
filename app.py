@@ -65,11 +65,15 @@ else:
     discrepancies = [
         row for row in reconciliation["rows"] if row.get("status") == "discrepancy"
     ]
-    balanced = len(reconciliation["rows"]) - len(discrepancies)
-    c1, c2, c3 = st.columns(3)
+    unverifiable = [
+        row for row in reconciliation["rows"] if row.get("status") == "not_verifiable"
+    ]
+    balanced = [row for row in reconciliation["rows"] if row.get("status") == "balanced"]
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("Проверено пар SKU / склад", len(reconciliation["rows"]))
-    c2.metric("Сходится", balanced)
+    c2.metric("Сходится", len(balanced))
     c3.metric("Расхождения", len(discrepancies))
+    c4.metric("Нельзя проверить", len(unverifiable))
     st.caption(
         f"Период: {reconciliation['opening_date']} — {reconciliation['closing_date']}. "
         "Расчёт: начальный остаток + поступления + возвраты + перемещения − продажи − списания."
@@ -78,7 +82,10 @@ else:
         st.error("Найдены расхождения. Они требуют проверки первичных документов и полноты движений.")
         st.dataframe(discrepancies, use_container_width=True, hide_index=True)
     else:
-        st.success("По загруженным движениям расхождений не обнаружено.")
+        st.success("Подтверждённых расхождений в проверяемых парах не обнаружено.")
+    if unverifiable:
+        st.warning("Часть SKU / складов нельзя проверить из-за неполных снимков или движений.")
+        st.dataframe(unverifiable, use_container_width=True, hide_index=True)
 
 st.divider()
 st.subheader("Риски нехватки товара")
