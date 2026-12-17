@@ -32,3 +32,22 @@ jobs:
         run: ruff check src tests app.py
       - name: Test
         run: pytest
+  windows-backup-restore:
+    name: SQLite backup/restore (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint backup module and tests
+        run: ruff check src/wbops/backup.py tests/test_backup.py
+      - name: Test SQLite backup/restore on Windows
+        run: pytest tests/test_backup.py -q
