@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -68,9 +69,9 @@ def _copy_verified_database(source: str | Path, destination: str | Path, *, labe
         ) as temporary:
             temporary_path = Path(temporary.name)
 
-        with sqlite3.connect(_readonly_uri(source_path), uri=True, timeout=30.0) as source_connection:
+        with closing(sqlite3.connect(_readonly_uri(source_path), uri=True, timeout=30.0)) as source_connection:
             source_info = _validate_database(source_connection, "Source database")
-            with sqlite3.connect(temporary_path, timeout=30.0) as destination_connection:
+            with closing(sqlite3.connect(temporary_path, timeout=30.0)) as destination_connection:
                 source_connection.backup(destination_connection, pages=256)
                 destination_connection.commit()
                 destination_info = _validate_database(destination_connection, "Copied database")
