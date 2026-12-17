@@ -25,6 +25,12 @@
 - [ ] Add data freshness and partial-sync warnings
 - [ ] Map only documented fields with explicit warehouse, currency and report-period semantics
 
+## Operations and recovery — P0 (in progress)
+
+- [x] Add verified SQLite online backup and non-destructive restore commands.
+- [x] Test backup/restore round-trip for canonical data and raw API staging (Linux Python 3.11/3.12 CI passed; Windows validation is added as a dedicated job in this PR).
+- [x] Document a separate-storage backup policy and operator restore drill.
+
 ## Phase 3 — operations and finance
 
 - [ ] Sales / returns / orders reconciliation by source report period

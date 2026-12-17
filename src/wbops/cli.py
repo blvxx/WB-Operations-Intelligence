@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from wbops.analytics import get_reconciliation, get_stock_risks
+from wbops.backup import backup_database, restore_database
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.demo import load_demo
 from wbops.ingest import load_dataset, read_csv_bundle
@@ -35,6 +36,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--db", default=str(DEFAULT_DB_PATH), help="SQLite database path")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    backup_parser = subparsers.add_parser(
+        "backup", help="Create and verify a SQLite snapshot without overwriting an existing file"
+    )
+    backup_parser.add_argument("--output", required=True, help="New backup file path")
+    restore_parser = subparsers.add_parser(
+        "restore", help="Restore a verified backup into a new database file"
+    )
+    restore_parser.add_argument("--input", required=True, help="Existing verified SQLite backup file")
     subparsers.add_parser("demo", help="Load deterministic synthetic demo data")
     ingest_parser = subparsers.add_parser("ingest", help="Import a normalized CSV bundle")
     ingest_parser.add_argument(
@@ -175,6 +184,22 @@ def main() -> None:
             _fetch_wildberries(args)
         except (ValueError, WildberriesAPIError) as exc:
             parser.error(str(exc))
+        return
+
+    if args.command == "backup":
+        try:
+            result = backup_database(args.db, args.output)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "restore":
+        try:
+            result = restore_database(args.input, args.db)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
         return
 
     if args.command == "stage-wb":

@@ -91,6 +91,23 @@ Set `inventory_movements_complete` to `true` only when the movement export cover
 
 Import is transactional: invalid input is rejected before the existing dataset is replaced. Fractional quantities, booleans in numeric fields and duplicate source IDs are rejected; malformed CSV headers and ragged rows are not silently accepted.
 
+## SQLite backup and restore
+
+Create a consistent snapshot while the local application is running:
+
+```bash
+wbops backup --output backups/wbops-2026-12-17.db
+```
+
+Restore a verified snapshot into a **new database path**:
+
+```bash
+wbops --db data/wbops-restored.db restore --input backups/wbops-2026-12-17.db
+wbops --db data/wbops-restored.db status
+```
+
+Both commands use SQLite's online backup API and run `PRAGMA integrity_check`. The destination must not already exist; existing database or backup files are never overwritten. The copy is published only after the temporary snapshot passes integrity and required-table checks. Raw API staging pages are preserved along with canonical analytics data. Review the restored database before manually switching an application to it; this command does not replace the live database automatically. See the full [local database operations runbook](docs/OPERATIONS.md) for a restore drill and off-site backup limitations.
+
 ## Docker Compose
 
 ```bash
