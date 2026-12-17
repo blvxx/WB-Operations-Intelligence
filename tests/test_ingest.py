@@ -27,6 +27,7 @@ def test_incomplete_movement_manifest_disables_reconciliation(tmp_path):
     assert result["status"] == "not_verifiable"
     assert result["rows"] == []
     assert result["reconciliation_passed"] is None
+    assert result["reconciliation_passed"] is None
 
 
 def test_invalid_dataset_does_not_replace_existing_data(tmp_path):
@@ -135,3 +136,21 @@ def test_csv_bundle_rejects_duplicate_headers_and_ragged_rows(tmp_path):
     )
     with pytest.raises(ValueError, match="different number of fields"):
         read_csv_bundle(tmp_path)
+
+
+
+def test_reconciliation_requires_two_distinct_snapshot_dates(tmp_path):
+    from wbops.analytics import get_reconciliation
+
+    data, manifest = build_demo_dataset()
+    first_date = min(row["snapshot_date"] for row in data["stock_snapshots"])
+    data["stock_snapshots"] = [
+        row for row in data["stock_snapshots"] if row["snapshot_date"] == first_date
+    ]
+    db_path = tmp_path / "one-snapshot.db"
+    load_dataset(data, manifest, db_path)
+
+    result = get_reconciliation(db_path)
+    assert result["status"] == "not_verifiable"
+    assert result["reconciliation_passed"] is None
+    assert result["rows"] == []

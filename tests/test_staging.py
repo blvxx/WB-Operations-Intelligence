@@ -173,3 +173,27 @@ def test_stage_wb_export_rejects_files_over_size_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(staging, "MAX_EXPORT_BYTES", 1)
     with pytest.raises(ValueError, match="size limit"):
         stage_wb_export(source, tmp_path / "wbops.db")
+
+
+
+def test_staging_normalizes_fetch_timestamps_to_utc_before_aggregation(tmp_path):
+    source = tmp_path / "page.json"
+    database = tmp_path / "wbops.db"
+
+    first_payload = export_payload(
+        fetched_at="2026-12-17T15:00:00+03:00",
+        request={"dateFrom": "2026-12-01T00:00:00", "flag": 0},
+    )
+    write_export(source, first_payload)
+    stage_wb_export(source, database)
+
+    second_payload = export_payload(
+        fetched_at="2026-12-17T11:30:00+00:00",
+        request={"dateFrom": "2026-12-02T00:00:00", "flag": 0},
+    )
+    write_export(source, second_payload)
+    stage_wb_export(source, database)
+
+    summary = get_staging_summary(database)
+    assert summary["page_count"] == 2
+    assert summary["last_fetched_at"] == "2026-12-17T12:00:00+00:00"

@@ -96,15 +96,13 @@ else:
     if discrepancies:
         st.error("Найдены расхождения. Они требуют проверки первичных документов и полноты движений.")
         st.dataframe(discrepancies, use_container_width=True, hide_index=True)
-    elif unverifiable:
-        st.warning(
-            "В проверяемых парах расхождений не найдено, но полная сверка невозможна: "
-            "есть SKU / склады без сопоставимых снимков."
-        )
-    else:
-        st.success("Все проверяемые пары SKU / склад совпали.")
     if unverifiable:
+        st.warning(
+            "Часть SKU / складов нельзя проверить из-за неполных снимков или движений."
+        )
         st.dataframe(unverifiable, use_container_width=True, hide_index=True)
+    if not discrepancies and not unverifiable:
+        st.success("Все проверяемые пары SKU / склад совпали.")
 
 st.divider()
 st.subheader("Риски нехватки товара")

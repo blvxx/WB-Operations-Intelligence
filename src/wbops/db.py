@@ -254,6 +254,7 @@ def get_reconciliation(db_path: str | Path | None = None) -> dict[str, Any]:
             return {
                 "status": "not_verifiable",
                 "reason": "Reconciliation requires at least two stock snapshots on different dates.",
+                "reconciliation_passed": None,
                 "rows": [],
             }
         opening_rows = connection.execute(
