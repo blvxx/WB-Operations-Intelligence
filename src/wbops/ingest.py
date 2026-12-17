@@ -74,8 +74,10 @@ def _valid_date(value: Any, label: str, date_only: bool = False) -> str:
     text = str(value)
     try:
         if date_only:
-            date.fromisoformat(text)
+            datetime.strptime(text, "%Y-%m-%d")
         else:
+            if "T" not in text and " " not in text:
+                raise ValueError("timestamp has no time component")
             datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError as exc:
         kind = "YYYY-MM-DD" if date_only else "ISO-8601 datetime"

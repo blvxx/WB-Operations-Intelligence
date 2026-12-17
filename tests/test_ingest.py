@@ -154,3 +154,11 @@ def test_reconciliation_requires_two_distinct_snapshot_dates(tmp_path):
     assert result["status"] == "not_verifiable"
     assert result["reconciliation_passed"] is None
     assert result["rows"] == []
+
+
+
+def test_ingestion_rejects_date_only_value_for_timestamp_fields(tmp_path):
+    data, manifest = build_demo_dataset()
+    data["sales"][0]["occurred_at"] = "2026-12-17"
+    with pytest.raises(ValueError, match="ISO-8601 datetime"):
+        load_dataset(data, manifest, tmp_path / "date-only-event.db")

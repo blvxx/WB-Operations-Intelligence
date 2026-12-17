@@ -121,11 +121,16 @@ class WildberriesClient:
             raise WildberriesAPIError(response.status_code, endpoint, reason)
 
         try:
-            return response.json()
+            payload = response.json()
         except ValueError as exc:
             raise WildberriesAPIError(
                 response.status_code, endpoint, "response is not valid JSON"
             ) from exc
+        if payload is None:
+            raise WildberriesAPIError(
+                response.status_code, endpoint, "response JSON must not be null"
+            )
+        return payload
 
     @staticmethod
     def _validate_date_from(date_from: str) -> str:
@@ -243,10 +248,12 @@ class WildberriesClient:
         else:
             if not isinstance(payload, dict):
                 raise WildberriesAPIError(200, endpoint, "expected a JSON object")
-            data = payload.get("data") or {}
+            data = payload.get("data")
             if not isinstance(data, dict):
                 raise WildberriesAPIError(200, endpoint, "response data must be an object")
-            raw_items = data.get("items") or []
+            raw_items = data.get("items", [])
+            if raw_items is None:
+                raw_items = []
             if not isinstance(raw_items, list) or any(
                 not isinstance(row, dict) for row in raw_items
             ):

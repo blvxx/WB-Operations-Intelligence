@@ -151,3 +151,23 @@ def test_stock_filters_support_both_valid_identifier_lists():
         client.fetch_seller_stocks_page(nm_ids=[1, 2], chrt_ids=[10, 20], limit=10)
 
     assert requests[0].read() == b'{"nmIds":[1,2],"chrtIds":[10,20],"limit":10,"offset":0}'
+
+
+
+@pytest.mark.parametrize("payload", [None, {}, {"data": []}, {"data": {"items": "bad"}}])
+def test_stock_page_rejects_malformed_success_response(payload):
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(WildberriesAPIError):
+            client.fetch_wb_stocks_page(limit=10)
+
+
+def test_http_200_json_null_is_not_mistaken_for_an_empty_page():
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=None)
+
+    with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(WildberriesAPIError, match="must not be null"):
+            client.fetch_orders_page("2026-12-17")
