@@ -43,6 +43,8 @@ def test_backup_and_restore_preserve_canonical_data_and_raw_staging(tmp_path):
     assert backup_result["table_count"] == restore_result["table_count"]
     assert restore_result["restored_from"] == str(backup)
     assert backup.exists() and restored.exists()
+    assert list(backup.parent.glob(".wbops.db.*.sqlite.tmp")) == []
+    assert list(restored.parent.glob(".wbops.db.*.sqlite.tmp")) == []
 
     source_summary = get_summary(source)
     restored_summary = get_summary(restored)
@@ -92,6 +94,7 @@ def test_restore_rejects_corrupt_or_unrelated_sqlite_files_without_creating_targ
     with pytest.raises(ValueError, match="valid SQLite database"):
         restore_database(corrupt, target)
     assert not target.exists()
+    assert list(tmp_path.glob(".restored.db.*.sqlite.tmp")) == []
 
     unrelated = tmp_path / "unrelated.db"
     with sqlite3.connect(unrelated) as connection:
