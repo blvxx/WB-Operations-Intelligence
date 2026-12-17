@@ -70,6 +70,26 @@ def init_db(db_path: str | Path | None = None) -> None:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS api_staging_pages (
+                page_sha256 TEXT PRIMARY KEY CHECK (length(page_sha256) = 64),
+                source TEXT NOT NULL CHECK (
+                    source IN (
+                        'wildberries_statistics_orders',
+                        'wildberries_statistics_sales',
+                        'wildberries_analytics_wb_warehouses',
+                        'wildberries_analytics_seller_warehouses'
+                    )
+                ),
+                fetched_at TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                row_count INTEGER NOT NULL CHECK (row_count >= 0),
+                request_json TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_api_staging_fetched
+                ON api_staging_pages(fetched_at);
+            CREATE INDEX IF NOT EXISTS idx_api_staging_source
+                ON api_staging_pages(source, fetched_at);
             CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(occurred_at);
             CREATE INDEX IF NOT EXISTS idx_sales_sku_wh ON sales(sku, warehouse);
             CREATE INDEX IF NOT EXISTS idx_stock_date ON stock_snapshots(snapshot_date);
