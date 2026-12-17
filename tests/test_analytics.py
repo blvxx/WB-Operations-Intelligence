@@ -25,6 +25,7 @@ def test_daily_sales_are_sorted(loaded_db):
 def test_reconciliation_finds_injected_demo_difference(loaded_db):
     result = get_reconciliation(loaded_db)
     assert result["status"] == "verified"
+    assert result["reconciliation_passed"] is False
     differences = [row for row in result["rows"] if row["status"] == "discrepancy"]
     assert len(differences) == 1
     assert differences[0]["sku"] == "WB-1003"

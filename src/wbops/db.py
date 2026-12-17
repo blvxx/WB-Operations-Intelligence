@@ -13,8 +13,9 @@ DEFAULT_DB_PATH = Path(os.getenv("WBOPS_DB_PATH", "data/wbops.db"))
 def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
     path = Path(db_path or DEFAULT_DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path, timeout=30.0)
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 30000")
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
@@ -240,6 +241,7 @@ def get_reconciliation(db_path: str | Path | None = None) -> dict[str, Any]:
                 "The source manifest does not confirm complete inventory movements. "
                 "Sales and stock snapshots alone are not enough to prove a stock discrepancy."
             ),
+            "reconciliation_passed": None,
             "rows": [],
         }
 
@@ -337,7 +339,10 @@ def get_reconciliation(db_path: str | Path | None = None) -> dict[str, Any]:
     discrepancies = sum(row.get("status") == "discrepancy" for row in results)
     unverifiable = sum(row.get("status") == "not_verifiable" for row in results)
     return {
+        # "verified" means the source scope can be compared. A separate boolean
+        # says whether every checked SKU / warehouse actually balances.
         "status": "verified" if not unverifiable else "partially_verifiable",
+        "reconciliation_passed": discrepancies == 0 and unverifiable == 0,
         "opening_date": opening_date,
         "closing_date": closing_date,
         "rows": results,

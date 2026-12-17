@@ -24,7 +24,8 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Inventory reconciliation: opening stock + receipts + returns + transfers in - sales - transfers out - write-offs = expected closing stock.
 - Explicit `not_verifiable` result when the source manifest does not confirm complete movements or two stock snapshots are unavailable.
 - Streamlit dashboard and read-only FastAPI endpoints.
-- Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.\n- Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
+- Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
+- Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
 - Docker Compose, 25 pytest tests and GitHub Actions CI on Python 3.11 / 3.12.
 
 The synthetic demo intentionally includes one controlled stock difference so the reconciliation workflow has something to detect.
@@ -121,7 +122,8 @@ See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/
 | GET | `/api/v1/summary` | KPI summary |
 | GET | `/api/v1/sales/daily` | Daily net sales |
 | GET | `/api/v1/stock-risks` | Stock coverage signals |
-| GET | `/api/v1/reconciliation` | Inventory reconciliation |\n| GET | `/api/v1/source-staging` | Aggregate raw-page staging counts and freshness |
+| GET | `/api/v1/reconciliation` | Inventory reconciliation |
+| GET | `/api/v1/source-staging` | Aggregate raw-page staging counts and freshness |
 
 ## Runtime data flow
 
@@ -169,3 +171,8 @@ The next stage is a normalization and staging layer for the raw WB pages: source
 ## Maintainer
 
 **Artem Kalinin** · [GitHub](https://github.com/blvxx) · [Repository](https://github.com/blvxx/WB-Operations-Intelligence)
+
+
+### Raw staging integrity
+
+Staging limits exports to 100 MiB and pages to 250,000 records, rejects non-standard JSON NaN/Infinity and common credential aliases (including API-key and access-token naming variants), and checks the source type before processing. The SHA-256 identity is based on source + request parameters + item records, so fetching the same provider page again at a later time does not create a duplicate. The first stored raw payload and its fetch provenance remain unchanged.

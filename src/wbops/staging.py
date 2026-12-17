@@ -118,6 +118,9 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
         allow_nan=False,
     )
     payload_sha256 = hashlib.sha256(stable_identity.encode("utf-8")).hexdigest()
+    # Store comparable UTC timestamps so MAX(fetched_at) is chronologically correct
+    # even when source files were fetched with different local offsets.
+    fetched_at_utc = parsed_fetched_at.astimezone(UTC).isoformat(timespec="seconds")
     imported_at = datetime.now(UTC).isoformat(timespec="seconds")
     init_db(db_path)
 
@@ -131,7 +134,7 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
             (
                 payload_sha256,
                 source,
-                parsed_fetched_at.isoformat(),
+                fetched_at_utc,
                 imported_at,
                 row_count,
                 json.dumps(request, ensure_ascii=False, sort_keys=True),
@@ -145,7 +148,7 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
         "source": source,
         "row_count": row_count,
         "page_sha256": payload_sha256,
-        "fetched_at": parsed_fetched_at.isoformat(),
+        "fetched_at": fetched_at_utc,
     }
 
 

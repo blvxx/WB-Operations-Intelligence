@@ -26,6 +26,7 @@ def test_incomplete_movement_manifest_disables_reconciliation(tmp_path):
     result = get_reconciliation(db_path)
     assert result["status"] == "not_verifiable"
     assert result["rows"] == []
+    assert result["reconciliation_passed"] is None
 
 
 def test_invalid_dataset_does_not_replace_existing_data(tmp_path):
