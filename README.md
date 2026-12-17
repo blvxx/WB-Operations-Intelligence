@@ -100,6 +100,12 @@ docker compose run --rm api wbops demo
 
 Both containers use the same local `./data` volume. The API is read-only in this MVP.
 
+## Official Wildberries API adapter (read-only)
+
+A first read-only adapter is now included. It reads `WB_API_TOKEN` from the local environment and can fetch one page of Statistics orders, Statistics sales/returns, current WB-warehouse stock, or current seller-warehouse stock. Raw pages can be printed or exported locally as JSON.
+
+See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does **not** yet synchronize raw API data into SQLite. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
+
 ## API
 
 | Method | Endpoint | Purpose |

@@ -1,0 +1,85 @@
+# Wildberries API adapter
+
+## Scope
+
+The current adapter is read-only. It performs one API request per CLI invocation and writes the returned raw page to stdout or a local JSON file. It does not import provider data into the normalized SQLite tables yet.
+
+The token is read from the `WB_API_TOKEN` environment variable. The token is never written to the repository, database, JSON export, or error message. Do not send it in chat or add it to source files.
+
+## Token categories
+
+Wildberries separates API data by token category:
+
+- **Statistics** — Main Reports orders and sales / returns.
+- **Analytics** — current WB-warehouse stock reports.
+- **Personal / Service** — seller-warehouse stock reports.
+
+Use a token that has the required scope for the exact method. A token can work for one method and return 403 for another. See the [official WB guide to data sources and token categories](https://dev.wildberries.ru/en/knowledge-base/articles/01a1fb6d-7f3e-7ccc-ad39-bf4794eafc37/where-to-find-data-in-wb-api-analytics-and-reports).
+
+## Configure the token locally
+
+Windows PowerShell:
+
+```powershell
+$env:WB_API_TOKEN = "paste-your-token-in-this-local-terminal"
+```
+
+macOS / Linux:
+
+```bash
+export WB_API_TOKEN="paste-your-token-in-this-local-terminal"
+```
+
+The token is process-local in these examples. Do not commit it, put it in a command-line argument, screenshot it, or write it into a support log. The repository ignores `.env` and `data/`.
+
+## Read one page
+
+Statistics Main Reports:
+
+```bash
+wbops wb-orders --date-from "2026-12-17T00:00:00" --output data/wb-orders.json
+wbops wb-sales --date-from "2026-12-17T00:00:00" --output data/wb-sales.json
+```
+
+Current stock at WB warehouses (Analytics token):
+
+```bash
+wbops wb-stocks --output data/wb-stocks.json
+```
+
+Current stock at seller warehouses (Personal / Service token):
+
+```bash
+wbops seller-stocks --output data/seller-stocks.json
+```
+
+Use `--nm-id 123456` one or more times to filter stock results by WB item ID. The stocks commands support `--limit` and `--offset`; when a full page is returned, the JSON output includes `next_offset`.
+
+The orders and sales commands perform one request only. With the default `--flag 0`, when the response reaches the 80,000-row cap, the output includes `next_date_from`. Use that exact value as the next `--date-from` in a later invocation. An empty response means there is no further page. `--flag 1` filters by the order / sale date instead of the last-change timestamp; it is not the incremental cursor mode.
+
+If `--output` is omitted, JSON is printed to stdout. Order and sales exports are raw source data: keep them local and review them before sharing.
+
+## Rate limits and time boundaries
+
+The adapter deliberately does not retry, auto-paginate, or run requests in parallel. Rate limits vary by method and token category. The official docs currently specify:
+
+- Main Report orders: Personal / Service / Base with secret — one request per minute; Base — one request per three hours.
+- Main Report sales: Personal / Service / Base with secret — one request per minute; Base — one request per two hours.
+- WB warehouse Stocks Report: three requests per minute, with a 20-second interval and one-request burst.
+- Seller warehouse Stocks Report: three requests per minute, with a 20-second interval and one-request burst.
+
+Do not run commands in a tight loop. Check the current method documentation before scheduling synchronization. Main Reports accept `dateFrom` in RFC3339; documentation says the time is interpreted in Moscow time (UTC+3). The CLI passes the provided value unchanged.
+
+Official references:
+- [Statistics Main Reports](https://dev.wildberries.ru/en/docs/openapi/reports)
+- [Analytics Stocks Report](https://dev.wildberries.ru/en/docs/openapi/analytics)
+
+## Data interpretation boundaries
+
+- Main Reports orders and sales are operational / preliminary data. The sales report is not a final accounting ledger.
+- Do not use Main Reports to reconcile final seller settlements. Use itemized sales realization reports in the Finance / Documents category.
+- Current Stocks Report data is not a daily history. The documented historical route uses the Seller Analytics CSV report.
+- Stock rows expose `quantity`, `inWayToClient`, and `inWayFromClient`. The adapter preserves these fields exactly as returned; it does not silently convert them into a physical `on_hand` value.
+- A current stock snapshot and sales rows do not establish a complete movement ledger. The project's stock reconciliation remains `not_verifiable` unless the input includes complete stock-changing movements and comparable opening / closing snapshots.
+
+These boundaries are intentional. The next step is a tested normalization layer that preserves source IDs, time ranges, token scope, report type and original payload before mapping provider fields into business metrics.
