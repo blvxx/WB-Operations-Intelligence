@@ -166,7 +166,7 @@ def test_stock_page_rejects_malformed_success_response(payload):
 
 def test_http_200_json_null_is_not_mistaken_for_an_empty_page():
     def handler(_: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=None)
+        return httpx.Response(200, content=b"null", headers={"content-type": "application/json"})
 
     with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(WildberriesAPIError, match="must not be null"):
