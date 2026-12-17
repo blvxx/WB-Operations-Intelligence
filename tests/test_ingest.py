@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
+from pathlib import Path
 
 from wbops.demo import build_demo_dataset
 from wbops.ingest import load_dataset, read_csv_bundle
