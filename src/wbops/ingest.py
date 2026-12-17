@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -46,8 +47,8 @@ def _amount(value: Any, label: str) -> float:
         parsed = float(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{label}: expected a number") from exc
-    if parsed < 0:
-        raise ValueError(f"{label}: cannot be negative")
+    if not math.isfinite(parsed) or parsed < 0:
+        raise ValueError(f"{label}: must be a finite non-negative number")
     return round(parsed, 2)
 
 
@@ -124,13 +125,14 @@ def load_dataset(
     validate_dataset(data)
     init_db(db_path)
     metadata = manifest or {}
+    movement_completeness = metadata.get("inventory_movements_complete", False)
+    if not isinstance(movement_completeness, bool):
+        raise ValueError("manifest.inventory_movements_complete must be a JSON boolean")
     now = datetime.now(UTC).isoformat(timespec="seconds")
     values = {
         "source_kind": str(metadata.get("source_kind", "csv")),
         "source_label": str(metadata.get("source_label", "Imported CSV dataset")),
-        "inventory_movements_complete": str(
-            bool(metadata.get("inventory_movements_complete", False))
-        ).lower(),
+        "inventory_movements_complete": str(movement_completeness).lower(),
         "loaded_at": now,
     }
     with connect(db_path) as connection:
