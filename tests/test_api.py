@@ -1,8 +1,25 @@
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+import asyncio
+
+import httpx
 
 from wbops import api
+
+
+def _run_requests(app, requests_to_make):
+    async def execute():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as client:
+            responses = []
+            for method, path in requests_to_make:
+                responses.append(await client.request(method, path))
+            return responses
+
+    return asyncio.run(execute())
 
 
 def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
@@ -21,6 +38,7 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
     ])
     monkeypatch.setattr(api, "get_reconciliation", lambda: {
         "status": "verified",
+        "reconciliation_passed": False,
         "discrepancy_count": 1,
         "not_verifiable_count": 0,
         "rows": [{"sku": "DEMO-001", "difference": -2, "status": "discrepancy"}],
@@ -32,13 +50,17 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
         "by_source": [],
     })
 
-    with TestClient(api.app) as client:
-        health = client.get("/health")
-        summary = client.get("/api/v1/summary")
-        daily = client.get("/api/v1/sales/daily")
-        risks = client.get("/api/v1/stock-risks")
-        reconciliation = client.get("/api/v1/reconciliation")
-        staging = client.get("/api/v1/source-staging")
+    health, summary, daily, risks, reconciliation, staging = _run_requests(
+        api.app,
+        [
+            ("GET", "/health"),
+            ("GET", "/api/v1/summary"),
+            ("GET", "/api/v1/sales/daily"),
+            ("GET", "/api/v1/stock-risks"),
+            ("GET", "/api/v1/reconciliation"),
+            ("GET", "/api/v1/source-staging"),
+        ],
+    )
 
     assert health.status_code == 200
     assert health.json() == {
@@ -53,6 +75,7 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
     assert risks.json()[0]["risk_level"] == "low"
     assert reconciliation.status_code == 200
     assert reconciliation.json()["status"] == "verified"
+    assert reconciliation.json()["reconciliation_passed"] is False
     assert reconciliation.json()["discrepancy_count"] == 1
     assert staging.status_code == 200
     assert staging.json()["page_count"] == 2
@@ -62,8 +85,12 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
 def test_analytics_api_is_read_only(monkeypatch):
     monkeypatch.setattr(api, "init_db", lambda: None)
     monkeypatch.setattr(api, "get_staging_summary", lambda: {})
-    with TestClient(api.app) as client:
-        response = client.post("/api/v1/summary")
-        staging_write = client.post("/api/v1/source-staging")
-    assert response.status_code == 405
+    summary, staging_write = _run_requests(
+        api.app,
+        [
+            ("POST", "/api/v1/summary"),
+            ("POST", "/api/v1/source-staging"),
+        ],
+    )
+    assert summary.status_code == 405
     assert staging_write.status_code == 405

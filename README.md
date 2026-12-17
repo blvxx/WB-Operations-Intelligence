@@ -21,12 +21,12 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - SQLite storage and dataset provenance metadata.
 - Sales KPIs: gross sales, returns, net sales, sold / returned units and order statuses.
 - Stock coverage signals based on the last 14 days of sales.
-- Inventory reconciliation: opening stock + receipts + returns + transfers in - sales - transfers out - write-offs = expected closing stock.
+- Inventory reconciliation: opening stock + receipts + returns + transfers in - sales - transfers out - write-offs = expected closing stock. The API separates source verifiability from balance: `reconciliation_passed` is true only when every required pair is checkable and balanced.
 - Explicit `not_verifiable` result when the source manifest does not confirm complete movements or two stock snapshots are unavailable.
 - Streamlit dashboard and read-only FastAPI endpoints.
 - Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
 - Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
-- Docker Compose, 25 pytest tests and GitHub Actions CI on Python 3.11 / 3.12.
+- Docker Compose, 76 pytest tests and GitHub Actions CI on Python 3.11 / 3.12.
 
 The synthetic demo intentionally includes one controlled stock difference so the reconciliation workflow has something to detect.
 
@@ -88,7 +88,7 @@ Add a `manifest.json` beside the CSV files:
 
 Set `inventory_movements_complete` to `true` only when the movement export covers every stock-changing event for the reconciliation period, including receipts, sales, returns, transfers and write-offs. Without that explicit declaration, reconciliation is marked **not verifiable**. Stock snapshots and sales alone cannot prove a discrepancy.
 
-Import is transactional: invalid input is rejected before the existing dataset is replaced.
+Import is transactional: invalid input is rejected before the existing dataset is replaced. Fractional quantities, booleans in numeric fields and duplicate source IDs are rejected; malformed CSV headers and ragged rows are not silently accepted.
 
 ## Docker Compose
 
@@ -176,3 +176,8 @@ The next stage is a normalization and staging layer for the raw WB pages: source
 ### Raw staging integrity
 
 Staging limits exports to 100 MiB and pages to 250,000 records, rejects non-standard JSON NaN/Infinity and common credential aliases (including API-key and access-token naming variants), and checks the source type before processing. The SHA-256 identity is based on source + request parameters + item records, so fetching the same provider page again at a later time does not create a duplicate. The first stored raw payload and its fetch provenance remain unchanged.
+
+
+### Verification
+
+Latest CI on Python 3.11 and 3.12: **76 tests passed**, Ruff clean. The automated suite covers raw-page staging and deduplication, source/credential validation, malformed API responses and parameters, normalized import quality, transactional safety and reconciliation result semantics. See [CI runs](https://github.com/blvxx/WB-Operations-Intelligence/actions).
