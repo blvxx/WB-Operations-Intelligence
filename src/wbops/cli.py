@@ -24,7 +24,7 @@ def _write_json(payload: dict[str, Any], output: str) -> None:
         return
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(rendered + "\\n", encoding="utf-8")
+    path.write_text(rendered + "\n", encoding="utf-8")
     print(f"Saved {payload.get('row_count', 0)} rows to {path}", file=sys.stderr)
 
 
