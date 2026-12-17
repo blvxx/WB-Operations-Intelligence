@@ -1,0 +1,41 @@
+# WB Operations Intelligence — development plan
+
+**Plan date:** 2026-12-17
+
+## P0 — make current data state trustworthy
+
+- [ ] Add a clear source-status panel: synthetic, CSV import, raw API staged, normalized or missing.
+- [ ] Add a CLI command to inspect staged provider pages by source, request parameters, fetch time and checksum.
+- [ ] Verify staging deduplication for identical pages and safe separation for different parameters/date ranges.
+- [ ] Add failure tests proving malformed CSV/API payloads cannot replace accepted canonical data.
+- [ ] Add an operator backup/restore drill for SQLite and document the retention boundary.
+
+## P1 — normalize Wildberries staging
+
+- [ ] Define a versioned mapping contract for orders, sales/returns and stock exports.
+- [ ] Preserve raw page bytes/hash alongside normalized records for traceability.
+- [ ] Add schema-drift handling for missing, added and changed provider fields.
+- [ ] Normalize only after mapping rules and timestamp/quantity semantics are documented.
+- [ ] Reconcile normalized totals against the raw-page source manifest.
+
+## P2 — bounded API collection
+
+- [ ] Implement pagination/cursor handling with explicit maximum page limits.
+- [ ] Respect documented rate limits, timeouts and retry-after behavior.
+- [ ] Persist source cursor/request window and fetched-at UTC timestamps.
+- [ ] Make repeated sync idempotent and safe after interruption.
+- [ ] Keep API calls read-only and tests fixture/mock based by default.
+
+## P3 — operational analytics quality
+
+- [ ] Expand reconciliation coverage tests for partial periods, transfers, returns, write-offs and missing opening/closing snapshots.
+- [ ] Add freshness indicators that distinguish last fetch from last successful normalization.
+- [ ] Add KPI formula documentation for sales, returns, stock cover and risk signals.
+- [ ] Clearly mark non-accounting estimates and source limitations in dashboard exports.
+- [ ] Add health/readiness and structured logs without exposing tokens or raw customer records.
+
+## Explicit non-goals until separately approved
+
+No seller-side write operations, automated orders/supplies, price changes, advertising control, multi-tenant SaaS or broad scheduled collection without an explicit product and security review.
+
+**Definition of done:** every canonical metric is traceable to a versioned source mapping, import/sync is idempotent, reconciliation never overstates source completeness, and API access remains read-only.
