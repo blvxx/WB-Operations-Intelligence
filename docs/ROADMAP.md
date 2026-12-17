@@ -25,7 +25,7 @@
 - [ ] Add data freshness and partial-sync warnings
 - [ ] Map only documented fields with explicit warehouse, currency and report-period semantics
 
-## Phase 2 — operational recovery (in progress)
+## Operations and recovery — P0 (in progress)
 
 - [ ] Add verified SQLite online backup and non-destructive restore commands.
 - [ ] Test backup/restore round-trip for canonical data and raw API staging.
