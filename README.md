@@ -123,7 +123,7 @@ See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/
 | GET | `/api/v1/stock-risks` | Stock coverage signals |
 | GET | `/api/v1/reconciliation` | Inventory reconciliation |
 
-## Architecture
+## Runtime data flow
 
 ```text
 CSV exports / synthetic demo
