@@ -14,6 +14,7 @@ from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.demo import load_demo
 from wbops.ingest import load_dataset, read_csv_bundle
 from wbops.providers.wildberries import WildberriesAPIError, WildberriesClient
+from wbops.staging import get_staging_summary, stage_wb_export
 
 
 def _write_json(payload: dict[str, Any], output: str) -> None:
@@ -23,7 +24,7 @@ def _write_json(payload: dict[str, Any], output: str) -> None:
         return
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(rendered + "\n", encoding="utf-8")
+    path.write_text(rendered + "\\n", encoding="utf-8")
     print(f"Saved {payload.get('row_count', 0)} rows to {path}", file=sys.stderr)
 
 
@@ -39,7 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser.add_argument(
         "--directory", required=True, help="Directory containing the five CSV files"
     )
-    subparsers.add_parser("status", help="Show dataset and KPI summary")
+    stage_parser = subparsers.add_parser(
+        "stage-wb", help="Preserve a raw Wildberries API JSON export in local SQLite staging"
+    )
+    stage_parser.add_argument("--input", required=True, help="JSON file written by a wb-* command")
+    subparsers.add_parser("status", help="Show dataset and source-staging summary")
     subparsers.add_parser(
         "reconcile", help="Reconcile opening stock, movements and closing stock"
     )
@@ -158,6 +163,14 @@ def main() -> None:
             parser.error(str(exc))
         return
 
+    if args.command == "stage-wb":
+        try:
+            result = stage_wb_export(args.input, args.db)
+        except (FileNotFoundError, ValueError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
     db_path = Path(args.db)
     init_db(db_path)
     if args.command == "demo":
@@ -167,6 +180,7 @@ def main() -> None:
         result = load_dataset(data, manifest, db_path)
     elif args.command == "status":
         result = get_summary(db_path)
+        result["api_staging"] = get_staging_summary(db_path)
     elif args.command == "reconcile":
         result = get_reconciliation(db_path)
     else:
