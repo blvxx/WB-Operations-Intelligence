@@ -8,6 +8,8 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 
 > **Current status: runnable local MVP / synthetic demo + CSV import + optional read-only Wildberries API exports.** Live API pages can be fetched manually with a locally configured token; automated sync into SQLite is not implemented yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
 
+[![CI](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
 ## Architecture
 
 ![WB Operations Intelligence data flow](docs/operations-pipeline.svg)
