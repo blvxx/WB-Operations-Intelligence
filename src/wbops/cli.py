@@ -13,7 +13,7 @@ from wbops.analytics import get_reconciliation, get_stock_risks
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.demo import load_demo
 from wbops.ingest import load_dataset, read_csv_bundle
-from wbops.providers.wildberries import WildberriesClient
+from wbops.providers.wildberries import WildberriesAPIError, WildberriesClient
 
 
 def _write_json(payload: dict[str, Any], output: str) -> None:
@@ -152,7 +152,10 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
     if args.command in {"wb-orders", "wb-sales", "wb-stocks", "seller-stocks"}:
-        _fetch_wildberries(args)
+        try:
+            _fetch_wildberries(args)
+        except (ValueError, WildberriesAPIError) as exc:
+            parser.error(str(exc))
         return
 
     db_path = Path(args.db)

@@ -6,7 +6,7 @@
 
 WB Operations Intelligence turns normalized orders, sales, returns, stock snapshots and inventory movements into transparent operational metrics, stock-risk signals and a verifiable inventory reconciliation report.
 
-> **Current status: runnable MVP / synthetic demo + CSV import.** This repository does not connect to a real Wildberries seller account yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
+> **Current status: runnable local MVP / synthetic demo + CSV import + optional read-only Wildberries API exports.** Live API pages can be fetched manually with a locally configured token; automated sync into SQLite is not implemented yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
 
 ## What works now
 
@@ -18,6 +18,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Inventory reconciliation: opening stock + receipts + returns + transfers in - sales - transfers out - write-offs = expected closing stock.
 - Explicit `not_verifiable` result when the source manifest does not confirm complete movements or two stock snapshots are unavailable.
 - Streamlit dashboard and read-only FastAPI endpoints.
+- Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
 - Docker Compose, pytest and GitHub Actions CI.
 
 The synthetic demo intentionally includes one controlled stock difference so the reconciliation workflow has something to detect.
