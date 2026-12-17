@@ -189,3 +189,54 @@ def get_staging_summary(db_path: str | Path | None = None) -> dict[str, Any]:
             for row in rows
         ],
     }
+
+
+
+def list_staged_pages(
+    db_path: str | Path | None = None,
+    *,
+    source: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """List staging metadata only; never return raw provider item payloads."""
+    if source is not None and (not isinstance(source, str) or source not in ALLOWED_SOURCES):
+        raise ValueError(f"Unsupported Wildberries source filter: {source!r}")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit must be an integer between 1 and 500")
+
+    init_db(db_path)
+    query = """
+        SELECT page_sha256, source, fetched_at, imported_at,
+               row_count, request_json
+        FROM api_staging_pages
+    """
+    parameters: list[Any] = []
+    if source is not None:
+        query += " WHERE source = ?"
+        parameters.append(source)
+    query += " ORDER BY fetched_at DESC, imported_at DESC, page_sha256 ASC LIMIT ?"
+    parameters.append(limit)
+
+    with connect(db_path) as connection:
+        rows = connection.execute(query, parameters).fetchall()
+
+    pages = []
+    for row in rows:
+        request = json.loads(row["request_json"])
+        if not isinstance(request, dict):
+            raise ValueError("Stored staging request metadata is invalid")
+        pages.append({
+            "page_sha256": row["page_sha256"],
+            "source": row["source"],
+            "fetched_at": row["fetched_at"],
+            "imported_at": row["imported_at"],
+            "row_count": int(row["row_count"]),
+            "request": request,
+        })
+
+    return {
+        "source_filter": source,
+        "limit": limit,
+        "page_count": len(pages),
+        "pages": pages,
+    }
