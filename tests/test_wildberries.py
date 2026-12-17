@@ -96,3 +96,58 @@ def test_permission_error_does_not_expose_token():
 
     assert error.value.status_code == 403
     assert token not in str(error.value)
+
+
+
+@pytest.mark.parametrize("bad_date", ["", "not-a-date", "2026-13-40", None, 123])
+def test_main_report_rejects_invalid_date_from_before_network(bad_date):
+    with WildberriesClient("test-token", transport=httpx.MockTransport(
+        lambda _: pytest.fail("Network must not be called for invalid date_from")
+    )) as client:
+        with pytest.raises(ValueError, match="date_from"):
+            client.fetch_orders_page(bad_date)
+
+
+@pytest.mark.parametrize("bad_flag", [True, False, 0.0, "0", 2])
+def test_main_report_rejects_non_integer_or_out_of_range_flag(bad_flag):
+    with WildberriesClient("test-token", transport=httpx.MockTransport(
+        lambda _: pytest.fail("Network must not be called for invalid flag")
+    )) as client:
+        with pytest.raises(ValueError, match="flag"):
+            client.fetch_orders_page("2026-12-17", flag=bad_flag)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"nm_ids": [-1]},
+        {"nm_ids": [True]},
+        {"nm_ids": [1.5]},
+        {"nm_ids": [1, 1]},
+        {"chrt_ids": [0]},
+        {"chrt_ids": [False]},
+        {"chrt_ids": "123"},
+        {"limit": 1.5},
+        {"offset": 1.5},
+        {"offset": True},
+    ],
+)
+def test_stock_filters_reject_invalid_types_and_values_before_network(kwargs):
+    with WildberriesClient("test-token", transport=httpx.MockTransport(
+        lambda _: pytest.fail("Network must not be called for invalid stock filters")
+    )) as client:
+        with pytest.raises(ValueError):
+            client.fetch_wb_stocks_page(**kwargs)
+
+
+def test_stock_filters_support_both_valid_identifier_lists():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"data": {"items": []}})
+
+    with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
+        client.fetch_seller_stocks_page(nm_ids=[1, 2], chrt_ids=[10, 20], limit=10)
+
+    assert requests[0].read() == b'{"nmIds":[1,2],"chrtIds":[10,20],"limit":10,"offset":0}'

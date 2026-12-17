@@ -6,8 +6,10 @@ specific token category and persist raw source identifiers before normalizing da
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 import httpx
@@ -54,6 +56,12 @@ class WildberriesClient:
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
+        if token is not None and not isinstance(token, str):
+            raise ValueError("Wildberries token must be a string")
+        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool):
+            raise ValueError("Wildberries timeout must be a positive finite number")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Wildberries timeout must be a positive finite number")
         resolved_token = (token or os.getenv("WB_API_TOKEN", "")).strip()
         if not resolved_token:
             raise ValueError(
@@ -121,10 +129,33 @@ class WildberriesClient:
 
     @staticmethod
     def _validate_date_from(date_from: str) -> str:
+        if not isinstance(date_from, str):
+            raise ValueError("date_from must be an ISO-8601 date or datetime string")
         value = date_from.strip()
         if not value:
             raise ValueError("date_from must not be empty")
+        try:
+            if len(value) == 10:
+                date.fromisoformat(value)
+            else:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("date_from must be an ISO-8601 date or datetime string") from exc
         return value
+
+    @staticmethod
+    def _validate_id_filter(values: list[int] | None, label: str) -> list[int]:
+        if values is None:
+            return []
+        if not isinstance(values, list):
+            raise ValueError(f"{label} must be a list of positive integers")
+        if len(values) > MAX_NM_IDS:
+            raise ValueError(f"{label} cannot contain more than {MAX_NM_IDS} values")
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in values):
+            raise ValueError(f"{label} must contain only positive integers")
+        if len(values) != len(set(values)):
+            raise ValueError(f"{label} must not contain duplicate values")
+        return values
 
     @staticmethod
     def _main_report_page(payload: Any, endpoint: str) -> list[dict[str, Any]]:
@@ -140,8 +171,8 @@ class WildberriesClient:
         With flag=0, next_date_from is returned only when the 80,000-row cap is hit.
         Use the full lastChangeDate value as date_from for the next request.
         """
-        if flag not in (0, 1):
-            raise ValueError("flag must be 0 or 1")
+        if isinstance(flag, bool) or not isinstance(flag, int) or flag not in (0, 1):
+            raise ValueError("flag must be integer 0 or 1")
         endpoint = "/api/v1/supplier/orders"
         payload = self._request_json(
             "GET",
@@ -189,20 +220,20 @@ class WildberriesClient:
         limit: int = MAX_STOCK_ROWS,
         offset: int = 0,
     ) -> OffsetPage:
-        if not 1 <= limit <= MAX_STOCK_ROWS:
-            raise ValueError(f"limit must be between 1 and {MAX_STOCK_ROWS}")
-        if offset < 0:
-            raise ValueError("offset must be non-negative")
-        if nm_ids is not None and len(nm_ids) > MAX_NM_IDS:
-            raise ValueError(f"nm_ids cannot contain more than {MAX_NM_IDS} values")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_STOCK_ROWS:
+            raise ValueError(f"limit must be an integer between 1 and {MAX_STOCK_ROWS}")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        validated_nm_ids = self._validate_id_filter(nm_ids, "nm_ids")
+        validated_chrt_ids = self._validate_id_filter(chrt_ids, "chrt_ids")
 
         payload = self._request_json(
             "POST",
             ANALYTICS_API,
             endpoint,
             json_body={
-                "nmIds": nm_ids or [],
-                "chrtIds": chrt_ids or [],
+                "nmIds": validated_nm_ids,
+                "chrtIds": validated_chrt_ids,
                 "limit": limit,
                 "offset": offset,
             },
