@@ -1,0 +1,3 @@
+record_id,occurred_at,sku,warehouse,operation,quantity,amount
+SALE-001,2026-12-02T12:00:00,DEMO-001,Коледино,sale,10,12900
+RETURN-001,2026-12-03T12:00:00,DEMO-001,Коледино,return,1,1290

@@ -1,0 +1,3 @@
+order_id,created_at,sku,warehouse,quantity,unit_price,status
+ORDER-001,2026-12-02T10:00:00,DEMO-001,Коледино,10,1290,delivered
+ORDER-002,2026-12-03T11:00:00,DEMO-001,Коледино,1,1290,processing

@@ -1,78 +1,157 @@
 # WB Operations Intelligence
 
-**AI-powered E-commerce Operations & Analytics Platform**
+[Русская версия](README.ru.md)
 
-A portfolio project blueprint for automating Wildberries seller operations: ingesting marketplace data, reconciling orders, sales and inventory, detecting operational anomalies, calculating business KPIs and preparing evidence-based reports.
+**A local-first operations analytics MVP for marketplace sellers and e-commerce teams.**
 
-> **Repository status — documentation bootstrap.** As of 15 December 2026, the `main` branch contains this README only. The application source code, database migrations, demo dataset, dashboard, API, tests and Docker configuration have not yet been committed to this repository. This document describes the intended product and architecture; it is not a claim that those components are currently runnable.
+WB Operations Intelligence turns normalized orders, sales, returns, stock snapshots and inventory movements into transparent operational metrics, stock-risk signals and a verifiable inventory reconciliation report.
 
-## Business objective
+> **Current status: runnable MVP / synthetic demo + CSV import.** This repository does not connect to a real Wildberries seller account yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
 
-The intended system demonstrates an end-to-end operational workflow:
+## What works now
 
-1. Retrieve data from official Wildberries APIs.
-2. Normalize products, warehouses, orders, sales, returns and stock snapshots.
-3. Calculate deterministic sales and inventory metrics.
-4. Reconcile available source data and identify discrepancies without treating every difference as an error.
-5. Detect stock risks, unusual sales changes, duplicate records and incomplete reporting periods.
-6. Generate reports and present results in a Russian-language dashboard.
-7. Optionally explain already calculated facts through an AI provider.
+- Deterministic 30-day synthetic dataset with 10 SKUs and 3 warehouses.
+- Normalized CSV import with validation and transactional replacement of the previous dataset.
+- SQLite storage and dataset provenance metadata.
+- Sales KPIs: gross sales, returns, net sales, sold / returned units and order statuses.
+- Stock coverage signals based on the last 14 days of sales.
+- Inventory reconciliation: opening stock + receipts + returns + transfers in - sales - transfers out - write-offs = expected closing stock.
+- Explicit `not_verifiable` result when the source manifest does not confirm complete movements or two stock snapshots are unavailable.
+- Streamlit dashboard and read-only FastAPI endpoints.
+- Docker Compose, pytest and GitHub Actions CI.
 
-The core calculations must work without an LLM. AI is an explanation layer, not a source of KPI values.
+The synthetic demo intentionally includes one controlled stock difference so the reconciliation workflow has something to detect.
 
-## Intended architecture
+## Run locally
 
-| Layer | Planned technology | Responsibility |
+Requires Python 3.11+.
+
+```bash
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -e ".[dev]"
+wbops demo
+streamlit run app.py
+```
+
+Open the dashboard at http://localhost:8501 (Streamlit's default). To start the read-only API in another terminal:
+
+```bash
+uvicorn wbops.api:app --reload
+```
+
+API docs: http://127.0.0.1:8000/docs
+
+## Import a CSV dataset
+
+A ready-to-run example is in [examples/sample_csv](examples/sample_csv).
+
+```bash
+wbops ingest --directory examples/sample_csv
+wbops status
+wbops reconcile
+wbops risks
+```
+
+Every import directory must contain these UTF-8 CSV files:
+
+| File | Required fields |
+|---|---|
+| `products.csv` | `sku,name,category` |
+| `sales.csv` | `record_id,occurred_at,sku,warehouse,operation,quantity,amount` |
+| `orders.csv` | `order_id,created_at,sku,warehouse,quantity,unit_price,status` |
+| `stock_snapshots.csv` | `sku,warehouse,snapshot_date,on_hand` |
+| `inventory_movements.csv` | `movement_id,occurred_at,sku,warehouse,movement_type,quantity` |
+
+Optional stock fields: `reserved`, `in_way_to_client`, `in_way_from_client`. Dates use ISO-8601; snapshot dates use YYYY-MM-DD. `operation` is `sale` or `return`; movement types are `receipt`, `sale`, `return`, `transfer_in`, `transfer_out`, `writeoff`. See [the data contract](docs/DATA_CONTRACT.md).
+
+### Manifest and reconciliation safety
+
+Add a `manifest.json` beside the CSV files:
+
+```json
+{
+  "source_kind": "csv",
+  "source_label": "Seller export · December",
+  "inventory_movements_complete": false
+}
+```
+
+Set `inventory_movements_complete` to `true` only when the movement export covers every stock-changing event for the reconciliation period, including receipts, sales, returns, transfers and write-offs. Without that explicit declaration, reconciliation is marked **not verifiable**. Stock snapshots and sales alone cannot prove a discrepancy.
+
+Import is transactional: invalid input is rejected before the existing dataset is replaced.
+
+## Docker Compose
+
+```bash
+docker compose up --build
+```
+
+- Dashboard: http://localhost:8501
+- API: http://localhost:8000/docs
+- SQLite database: `./data/wbops.db`
+
+Load demo data once before opening the dashboard:
+
+```bash
+docker compose run --rm api wbops demo
+```
+
+Both containers use the same local `./data` volume. The API is read-only in this MVP.
+
+## API
+
+| Method | Endpoint | Purpose |
 |---|---|---|
-| API | Python 3.11+, FastAPI, Pydantic | Validated REST endpoints and orchestration |
-| Persistence | SQLAlchemy, SQLite for local demo, PostgreSQL for shared deployment | Normalized operational records and sync history |
-| Analytics | Python, pandas, Plotly | KPI calculation, sales trends and inventory analysis |
-| Dashboard | Streamlit | Operational overview, sales, inventory, reconciliation, AI analysis and reports |
-| Marketplace integration | Official Wildberries API, HTTPX | Data retrieval, pagination, rate-limit and retry handling |
-| AI | Provider abstraction, optional OpenAI API | Grounded explanations based on calculated metrics and detected issues |
-| Delivery | Docker Compose, pytest, Ruff, GitHub Actions | Reproducible local startup and automated quality checks |
+| GET | `/health` | Service health |
+| GET | `/api/v1/summary` | KPI summary |
+| GET | `/api/v1/sales/daily` | Daily net sales |
+| GET | `/api/v1/stock-risks` | Stock coverage signals |
+| GET | `/api/v1/reconciliation` | Inventory reconciliation |
 
-The intended local demonstration should include a clearly labelled **DEMO MODE** with synthetic data. It must not represent generated records as live Wildberries information.
+## Architecture
 
-## Data semantics and reconciliation rules
+```text
+CSV exports / synthetic demo
+          |
+          v
+  schema + quality validation
+          |
+          v
+     SQLite storage
+          |
+    +-----+----------------+
+    |                      |
+    v                      v
+KPI / reconciliation   FastAPI read API
+    |
+    v
+Streamlit dashboard
+```
 
-Orders, completed sales, returns, reservations, goods in transit and physical stock are separate business facts. They must not be added together or used as interchangeable metrics.
+See [architecture notes](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md).
 
-A stock balance cannot be reconciled with the simplified equation `opening stock - sales = closing stock` unless receipts, transfers, returns, reservations, goods in transit and snapshot timing are also accounted for. When required movement data is absent, the correct result is **insufficient data for reliable reconciliation**, not an invented discrepancy.
+## Data semantics and limitations
 
-Every finding should expose its source, period, product, warehouse, observed values, calculation basis, severity, uncertainty and recommended verification step.
+- All demo records are synthetic and generated locally with a fixed seed.
+- Revenue is computed as sale amounts minus return amounts. Taxes, commission, logistics, storage fees, penalties and payout reconciliation are not yet modeled.
+- Available stock is a simple signal: on-hand minus reserved and in-way-to-client quantities. It is not a replacement for the seller cabinet's authoritative availability calculation.
+- Days of cover uses average gross sold units over 14 calendar days. The 7-day threshold is a review heuristic, not an automatic replenishment recommendation.
+- A stock difference is meaningful only when source snapshots and the full movement ledger cover the same period and SKU / warehouse scope.
+- The WB provider adapter and live token-based sync are not implemented. No seller token is requested or stored.
 
-## Security and source boundaries
+## Development
 
-- Use only official Wildberries API endpoints documented for the relevant data category.
-- Read the API token from the server-side `WB_API_TOKEN` environment variable only.
-- Never commit `.env`, tokens, seller credentials or personal data.
-- Do not expose secrets to Streamlit or browser-facing responses.
-- Do not use scraping as a substitute for the official API.
-- Keep synthetic demo data visibly separate from live provider data.
-- Protect synchronization and configuration-changing endpoints before deployment.
+```bash
+pip install -e ".[dev]"
+ruff check src tests app.py
+pytest
+```
 
-No live Wildberries account is connected in this repository.
+## Next milestone
 
-## Planned API surface
-
-The design brief anticipates versioned endpoints for dashboard KPIs, products, sales, orders, returns, stock, discrepancies, synchronization, reconciliation, report generation and AI analysis. Exact request/response fields must be implemented against the actual data model and documented API methods; the routes are not present in the repository yet.
-
-## Roadmap
-
-- [ ] Commit the runnable project structure and dependency configuration.
-- [ ] Implement normalized database models and migrations.
-- [ ] Generate a deterministic synthetic dataset with at least 100 SKUs, 3 warehouses and 90 days of history.
-- [ ] Implement metric calculations and reconciliation rules with explicit insufficient-data states.
-- [ ] Add the FastAPI endpoints and the Streamlit dashboard.
-- [ ] Implement report export and an offline Mock AI Provider.
-- [ ] Add the official Wildberries provider only after verifying current methods, permissions, periods and rate limits.
-- [ ] Add meaningful unit/integration tests, Docker Compose and CI.
-- [ ] Capture screenshots from the actual running demo and document remaining limitations.
-
-## Run status
-
-There is no application startup command yet. `docker compose up --build`, `uvicorn` and `streamlit run` are not available from this repository until the implementation files are added.
+The next stage is an isolated Wildberries provider adapter based on the current official API documentation, with token scopes, rate limits, pagination, data provenance and a mock provider for tests. The core analytics must remain usable without a live token.
 
 ## Maintainer
 

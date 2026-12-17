@@ -1,0 +1,4 @@
+movement_id,occurred_at,sku,warehouse,movement_type,quantity
+MOV-001,2026-12-02T12:01:00,DEMO-001,Коледино,sale,10
+MOV-002,2026-12-03T12:01:00,DEMO-001,Коледино,return,1
+MOV-003,2026-12-03T16:00:00,DEMO-001,Коледино,receipt,1
