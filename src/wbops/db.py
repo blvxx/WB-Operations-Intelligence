@@ -301,6 +301,19 @@ def get_reconciliation(db_path: str | Path | None = None) -> dict[str, Any]:
                     "reason": "Opening snapshot is missing",
                 }
             )
+    snapshot_keys = opening_keys | {
+        (row["sku"], row["warehouse"]) for row in closing_rows
+    }
+    for key in movement_map:
+        if key not in snapshot_keys:
+            results.append(
+                {
+                    "sku": key[0],
+                    "warehouse": key[1],
+                    "status": "not_verifiable",
+                    "reason": "Movement has no matching opening or closing snapshot",
+                }
+            )
     discrepancies = sum(row.get("status") == "discrepancy" for row in results)
     unverifiable = sum(row.get("status") == "not_verifiable" for row in results)
     return {
