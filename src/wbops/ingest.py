@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -124,7 +124,7 @@ def load_dataset(
     validate_dataset(data)
     init_db(db_path)
     metadata = manifest or {}
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    now = datetime.now(UTC).isoformat(timespec="seconds")
     values = {
         "source_kind": str(metadata.get("source_kind", "csv")),
         "source_label": str(metadata.get("source_label", "Imported CSV dataset")),
