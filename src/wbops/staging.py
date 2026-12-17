@@ -1,0 +1,147 @@
+"""Safe, idempotent staging of raw Wildberries API export pages."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from wbops.db import connect, init_db
+
+ALLOWED_SOURCES = {
+    "wildberries_statistics_orders",
+    "wildberries_statistics_sales",
+    "wildberries_analytics_wb_warehouses",
+    "wildberries_analytics_seller_warehouses",
+}
+SENSITIVE_KEYS = {"authorization", "cookie", "set-cookie", "token", "api_token", "wb_api_token"}
+
+
+def _reject_credentials(value: Any, path: str = "payload") -> None:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            normalized = str(key).strip().lower().replace("-", "_")
+            if normalized in SENSITIVE_KEYS:
+                raise ValueError(f"{path}: sensitive field {key!r} must not be staged")
+            _reject_credentials(child, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            _reject_credentials(child, f"{path}[{index}]")
+
+
+def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -> dict[str, Any]:
+    """Store one CLI JSON export as an immutable, checksum-addressed staging page.
+
+    The raw rows are deliberately not mapped into sales/orders/stock tables. Their
+    provider-specific meaning must be validated before any normalized import.
+    """
+    source_path = Path(input_file)
+    if not source_path.is_file():
+        raise FileNotFoundError(f"Wildberries export file does not exist: {source_path}")
+
+    try:
+        payload = json.loads(source_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Wildberries export must be a valid UTF-8 JSON file") from exc
+
+    if not isinstance(payload, dict):
+        raise ValueError("Wildberries export must contain a JSON object")
+
+    source = payload.get("source")
+    if source not in ALLOWED_SOURCES:
+        raise ValueError(f"Unsupported Wildberries source: {source!r}")
+
+    fetched_at = payload.get("fetched_at")
+    if not isinstance(fetched_at, str) or not fetched_at.strip():
+        raise ValueError("Wildberries export is missing fetched_at")
+    try:
+        parsed_fetched_at = datetime.fromisoformat(fetched_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("fetched_at must be an ISO-8601 datetime") from exc
+    if parsed_fetched_at.tzinfo is None or parsed_fetched_at.utcoffset() is None:
+        raise ValueError("fetched_at must include a timezone offset")
+
+    request = payload.get("request")
+    items = payload.get("items")
+    if not isinstance(request, dict):
+        raise ValueError("Wildberries export request must be a JSON object")
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise ValueError("Wildberries export items must be an array of JSON objects")
+
+    row_count = payload.get("row_count", len(items))
+    if isinstance(row_count, bool) or not isinstance(row_count, int) or row_count != len(items):
+        raise ValueError("row_count must equal the number of items")
+
+    _reject_credentials(payload)
+    canonical_payload = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    payload_sha256 = hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
+    imported_at = datetime.now(UTC).isoformat(timespec="seconds")
+    init_db(db_path)
+
+    with connect(db_path) as connection:
+        cursor = connection.execute(
+            """
+            INSERT OR IGNORE INTO api_staging_pages
+                (page_sha256, source, fetched_at, imported_at, row_count, request_json, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload_sha256,
+                source,
+                parsed_fetched_at.isoformat(),
+                imported_at,
+                row_count,
+                json.dumps(request, ensure_ascii=False, sort_keys=True),
+                canonical_payload,
+            ),
+        )
+        inserted = cursor.rowcount == 1
+
+    return {
+        "status": "staged" if inserted else "already_staged",
+        "source": source,
+        "row_count": row_count,
+        "page_sha256": payload_sha256,
+        "fetched_at": parsed_fetched_at.isoformat(),
+    }
+
+
+def get_staging_summary(db_path: str | Path | None = None) -> dict[str, Any]:
+    """Return aggregate staging metadata without exposing raw seller records."""
+    init_db(db_path)
+    with connect(db_path) as connection:
+        totals = connection.execute(
+            """
+            SELECT COUNT(*) AS page_count,
+                   COALESCE(SUM(row_count), 0) AS record_count,
+                   MAX(fetched_at) AS last_fetched_at
+            FROM api_staging_pages
+            """
+        ).fetchone()
+        rows = connection.execute(
+            """
+            SELECT source, COUNT(*) AS page_count,
+                   COALESCE(SUM(row_count), 0) AS record_count,
+                   MAX(fetched_at) AS last_fetched_at
+            FROM api_staging_pages
+            GROUP BY source
+            ORDER BY source
+            """
+        ).fetchall()
+
+    return {
+        "page_count": int(totals["page_count"]),
+        "record_count": int(totals["record_count"]),
+        "last_fetched_at": totals["last_fetched_at"],
+        "by_source": [
+            {
+                "source": row["source"],
+                "page_count": int(row["page_count"]),
+                "record_count": int(row["record_count"]),
+                "last_fetched_at": row["last_fetched_at"],
+            }
+            for row in rows
+        ],
+    }
