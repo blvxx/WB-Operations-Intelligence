@@ -77,6 +77,12 @@ Example:
 - Unknown operation, movement or order status values are rejected.
 - Invalid input is rejected before the existing dataset is deleted.
 
+## Raw API staging
+
+Wildberries API JSON exports can be preserved separately in the local `api_staging_pages` table. This is a raw staging layer only: it does not convert provider values into the canonical tables. The API response's `quantity`, status, identifiers and money fields must be interpreted using the exact endpoint contract and token category before normalization. The staging SHA-256 identifies the canonical export content, while `fetched_at` and request metadata preserve provenance.
+
+Staged pages are deduplicated by checksum and remain separate from the normalized sales, orders, stock snapshots and inventory movements. Staging metadata is exposed through `GET /api/v1/source-staging`; raw payloads are not exposed through the API.
+
 ## Important boundaries
 
 The normalized contract is an internal canonical format. It is not a claim that Wildberries exports use these exact headers or semantics. A future WB provider adapter must map official response fields to this contract and preserve source identifiers, source timestamps, currency, report periods and ingestion metadata.
