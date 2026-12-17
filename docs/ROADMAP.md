@@ -14,13 +14,15 @@
 
 ## Phase 2 — source adapters
 
-- [ ] Review current official Wildberries API methods, scopes and data semantics
-- [ ] Add a mock provider with contract tests
-- [ ] Add a token-based provider that reads secrets only from environment / secret manager
-- [ ] Persist source IDs, report IDs, source timestamps and sync windows
-- [ ] Add pagination, rate-limit backoff, retry policy and idempotent upserts
+- [x] Review current official Wildberries API methods, token scopes and data semantics
+- [x] Add mocked HTTP contract tests for the provider client
+- [x] Add a read-only token-based client for Statistics orders / sales and Analytics WB / seller stock endpoints
+- [x] Add one-page CLI exports to local JSON without storing the token
+- [ ] Normalize raw provider pages into source-specific staging tables
+- [ ] Persist source IDs, report IDs, source timestamps, report windows and durable cursors
+- [ ] Orchestrate pagination, token-specific rate limits, retries and idempotent imports
 - [ ] Add data freshness and partial-sync warnings
-- [ ] Map only fields that are documented and available for the granted token scopes
+- [ ] Map only documented fields with explicit warehouse, currency and report-period semantics
 
 ## Phase 3 — operations and finance
 

@@ -146,7 +146,7 @@ See [architecture notes](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md).
 - Available stock is a simple signal: on-hand minus reserved and in-way-to-client quantities. It is not a replacement for the seller cabinet's authoritative availability calculation.
 - Days of cover uses average gross sold units over 14 calendar days. The 7-day threshold is a review heuristic, not an automatic replenishment recommendation.
 - A stock difference is meaningful only when source snapshots and the full movement ledger cover the same period and SKU / warehouse scope.
-- The WB provider adapter and live token-based sync are not implemented. No seller token is requested or stored.
+- The read-only WB provider can fetch one page from the documented endpoints, but it does not yet normalize or synchronize API data into SQLite. The repository does not request, store or commit seller tokens.
 
 ## Development
 
@@ -158,7 +158,7 @@ pytest
 
 ## Next milestone
 
-The next stage is an isolated Wildberries provider adapter based on the current official API documentation, with token scopes, rate limits, pagination, data provenance and a mock provider for tests. The core analytics must remain usable without a live token.
+The next stage is a normalization and staging layer for the raw WB pages: source IDs, report windows, warehouse semantics, idempotent imports and visible sync completeness. Then add scheduled synchronization and, separately, finance / realization reports using the correct token category. The core analytics must remain usable without a live token.
 
 ## Maintainer
 

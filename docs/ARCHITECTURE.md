@@ -46,6 +46,8 @@ Synthetic demo / normalized CSV bundle
 
 - SQLite is suitable for the single-user local MVP. Multi-user concurrency and hosted deployment require a managed database and authentication.
 - API endpoints are read-only; ingestion is performed using the local CLI.
-- The API provider, authentication, rate limiting, pagination and scheduled sync are not implemented.
+- A read-only Wildberries provider client is implemented for one-page fetches from Statistics orders / sales and Analytics stock endpoints. It reads `WB_API_TOKEN` from the process environment.
+- Raw API pages can be exported to JSON, but normalization into SQLite, persistent cursors, automated pagination orchestration, scheduled sync and centralized rate-limit scheduling are not implemented.
+- The CLI does not store or log the token. Token-specific permissions and request intervals remain the operator's responsibility.
 - Revenue currently excludes fees, logistics, storage, penalties, taxes and payout adjustments.
 - Stock cover is a heuristic, not an automatic procurement decision.
