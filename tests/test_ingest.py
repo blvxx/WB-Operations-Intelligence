@@ -74,3 +74,63 @@ def test_reconciliation_marks_closing_keys_without_opening_snapshot(tmp_path):
     ]
     assert len(missing) == 1
     assert missing[0]["reason"] == "Opening snapshot is missing"
+
+
+
+@pytest.mark.parametrize("quantity", [1.5, True, float("nan"), float("inf")])
+def test_ingestion_rejects_non_integral_or_non_finite_quantities(tmp_path, quantity):
+    data, manifest = build_demo_dataset()
+    data["sales"][0]["quantity"] = quantity
+    with pytest.raises(ValueError, match="integer"):
+        load_dataset(data, manifest, tmp_path / "invalid-quantity.db")
+
+
+@pytest.mark.parametrize("snapshot_value", [0.5, True, -1])
+def test_ingestion_rejects_invalid_stock_snapshot_counts(tmp_path, snapshot_value):
+    data, manifest = build_demo_dataset()
+    data["stock_snapshots"][0]["on_hand"] = snapshot_value
+    with pytest.raises(ValueError, match="integer|negative"):
+        load_dataset(data, manifest, tmp_path / "invalid-stock.db")
+
+
+@pytest.mark.parametrize(
+    "table,key",
+    [
+        ("sales", "record_id"),
+        ("orders", "order_id"),
+        ("inventory_movements", "movement_id"),
+    ],
+)
+def test_ingestion_rejects_duplicate_source_identifiers(tmp_path, table, key):
+    data, manifest = build_demo_dataset()
+    duplicate = dict(data[table][0])
+    data[table].append(duplicate)
+    with pytest.raises(ValueError, match="Duplicate"):
+        load_dataset(data, manifest, tmp_path / f"duplicate-{table}.db")
+
+
+def test_ingestion_rejects_malformed_rows_and_manifests(tmp_path):
+    data, manifest = build_demo_dataset()
+    data["sales"][0] = ["not", "an", "object"]
+    with pytest.raises(ValueError, match="expected an object"):
+        load_dataset(data, manifest, tmp_path / "malformed-row.db")
+
+    data, _ = build_demo_dataset()
+    with pytest.raises(ValueError, match="manifest must be a JSON object"):
+        load_dataset(data, [], tmp_path / "malformed-manifest.db")
+
+
+def test_csv_bundle_rejects_duplicate_headers_and_ragged_rows(tmp_path):
+    from wbops.ingest import TABLES
+
+    for table in TABLES:
+        (tmp_path / f"{table}.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (tmp_path / "products.csv").write_text("sku,sku\nA,B\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate column names"):
+        read_csv_bundle(tmp_path)
+
+    (tmp_path / "products.csv").write_text(
+        "sku,name,category\nA,Only two\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="different number of fields"):
+        read_csv_bundle(tmp_path)

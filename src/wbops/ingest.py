@@ -6,6 +6,7 @@ import csv
 import json
 import math
 from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -17,39 +18,57 @@ ORDER_STATUSES = {"new", "processing", "delivered", "cancelled", "returned"}
 
 
 def _require(row: dict[str, Any], fields: tuple[str, ...], label: str) -> None:
-    missing = [field for field in fields if row.get(field) in (None, "")]
+    if not isinstance(row, dict):
+        raise ValueError(f"{label}: expected an object")
+    missing = [
+        field for field in fields
+        if row.get(field) is None
+        or (isinstance(row.get(field), str) and not row[field].strip())
+    ]
     if missing:
         raise ValueError(f"{label}: missing required fields: {', '.join(missing)}")
 
 
-def _positive_int(value: Any, label: str) -> int:
+def _integer(value: Any, label: str) -> int:
+    """Parse an exact integer without silently truncating floats or accepting booleans."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{label}: expected an integer")
     try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
+        parsed = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError, TypeError) as exc:
         raise ValueError(f"{label}: expected an integer") from exc
+    if not parsed.is_finite() or parsed != parsed.to_integral_value():
+        raise ValueError(f"{label}: expected an exact integer")
+    result = int(parsed)
+    if result > 9_223_372_036_854_775_807:
+        raise ValueError(f"{label}: exceeds SQLite's signed 64-bit integer range")
+    return result
+
+
+def _positive_int(value: Any, label: str) -> int:
+    parsed = _integer(value, label)
     if parsed <= 0:
         raise ValueError(f"{label}: must be greater than zero")
     return parsed
 
 
 def _nonnegative_int(value: Any, label: str) -> int:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{label}: expected an integer") from exc
+    parsed = _integer(value, label)
     if parsed < 0:
         raise ValueError(f"{label}: cannot be negative")
     return parsed
 
 
 def _amount(value: Any, label: str) -> float:
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{label}: expected a number")
     try:
-        parsed = float(value)
-    except (TypeError, ValueError) as exc:
+        parsed = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError, TypeError) as exc:
         raise ValueError(f"{label}: expected a number") from exc
-    if not math.isfinite(parsed) or parsed < 0:
+    if not parsed.is_finite() or parsed < 0:
         raise ValueError(f"{label}: must be a finite non-negative number")
-    return round(parsed, 2)
+    return round(float(parsed), 2)
 
 
 def _valid_date(value: Any, label: str, date_only: bool = False) -> str:
@@ -66,6 +85,8 @@ def _valid_date(value: Any, label: str, date_only: bool = False) -> str:
 
 
 def validate_dataset(data: dict[str, list[dict[str, Any]]]) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("Dataset must be a JSON object containing table lists")
     for table in TABLES:
         if table not in data or not isinstance(data[table], list):
             raise ValueError(f"Dataset must contain a list named {table!r}")
@@ -75,9 +96,32 @@ def validate_dataset(data: dict[str, list[dict[str, Any]]]) -> None:
     skus: set[str] = set()
     for row in data["products"]:
         _require(row, ("sku", "name", "category"), "products row")
-        if row["sku"] in skus:
+        sku = str(row["sku"])
+        if sku in skus:
             raise ValueError(f"Duplicate product SKU: {row['sku']}")
-        skus.add(str(row["sku"]))
+        skus.add(sku)
+
+    unique_fields = {
+        "sales": ("record_id",),
+        "orders": ("order_id",),
+        "inventory_movements": ("movement_id",),
+    }
+    for table, fields in unique_fields.items():
+        seen: set[str] = set()
+        for row in data[table]:
+            _require(row, fields, f"{table} row")
+            value = str(row[fields[0]])
+            if value in seen:
+                raise ValueError(f"Duplicate {fields[0]}: {value}")
+            seen.add(value)
+
+    snapshot_keys: set[tuple[str, str, str]] = set()
+    for row in data["stock_snapshots"]:
+        _require(row, ("sku", "warehouse", "snapshot_date", "on_hand"), "stock_snapshots row")
+        key = (str(row["sku"]), str(row["warehouse"]), str(row["snapshot_date"]))
+        if key in snapshot_keys:
+            raise ValueError(f"Duplicate stock snapshot key: {key}")
+        snapshot_keys.add(key)
 
     for row in data["sales"]:
         _require(row, ("record_id", "occurred_at", "sku", "warehouse", "operation", "quantity", "amount"), "sales row")
@@ -123,6 +167,8 @@ def load_dataset(
     db_path: str | Path | None = None,
 ) -> dict[str, Any]:
     validate_dataset(data)
+    if manifest is not None and not isinstance(manifest, dict):
+        raise ValueError("manifest must be a JSON object")
     init_db(db_path)
     metadata = manifest or {}
     movement_completeness = metadata.get("inventory_movements_complete", False)
@@ -195,10 +241,26 @@ def read_csv_bundle(directory: str | Path) -> tuple[dict[str, list[dict[str, Any
             reader = csv.DictReader(handle)
             if not reader.fieldnames:
                 raise ValueError(f"CSV file has no header: {path}")
-            data[table] = list(reader)
+            if any(not field or not field.strip() for field in reader.fieldnames):
+                raise ValueError(f"CSV file contains an empty column name: {path}")
+            if len(set(reader.fieldnames)) != len(reader.fieldnames):
+                raise ValueError(f"CSV file contains duplicate column names: {path}")
+            rows = []
+            for line_number, row in enumerate(reader, start=2):
+                if None in row or any(value is None for value in row.values()):
+                    raise ValueError(
+                        f"CSV row {line_number} has a different number of fields: {path}"
+                    )
+                rows.append(row)
+            data[table] = rows
     manifest_path = root / "manifest.json"
     if manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.stat().st_size > 64 * 1024:
+            raise ValueError("manifest.json exceeds the 64 KiB size limit")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("manifest.json must be valid UTF-8 JSON") from exc
         if not isinstance(manifest, dict):
             raise ValueError("manifest.json must contain a JSON object")
     else:
