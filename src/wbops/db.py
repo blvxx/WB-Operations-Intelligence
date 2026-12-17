@@ -235,10 +235,10 @@ def get_reconciliation(db_path: str | Path | None = None) -> dict[str, Any]:
                 "rows": [],
             }
         opening_rows = connection.execute(
-            "SELECT * FROM stock_snapshots WHERE snapshot_date = ?", (opening_date,)
+            "SELECT * FROM stock_snapshots WHERE snapshot_date = ? ORDER BY sku, warehouse", (opening_date,)
         ).fetchall()
         closing_rows = connection.execute(
-            "SELECT * FROM stock_snapshots WHERE snapshot_date = ?", (closing_date,)
+            "SELECT * FROM stock_snapshots WHERE snapshot_date = ? ORDER BY sku, warehouse", (closing_date,)
         ).fetchall()
         movements = connection.execute(
             """
@@ -289,6 +289,18 @@ def get_reconciliation(db_path: str | Path | None = None) -> dict[str, Any]:
                 "status": "balanced" if difference == 0 else "discrepancy",
             }
         )
+    opening_keys = {(row["sku"], row["warehouse"]) for row in opening_rows}
+    for closing in closing_rows:
+        key = (closing["sku"], closing["warehouse"])
+        if key not in opening_keys:
+            results.append(
+                {
+                    "sku": key[0],
+                    "warehouse": key[1],
+                    "status": "not_verifiable",
+                    "reason": "Opening snapshot is missing",
+                }
+            )
     discrepancies = sum(row.get("status") == "discrepancy" for row in results)
     unverifiable = sum(row.get("status") == "not_verifiable" for row in results)
     return {
