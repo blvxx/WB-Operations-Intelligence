@@ -6,16 +6,18 @@ Read this guide before editing code. This is a local-first marketplace operation
 
 1. `README.md` and `README.ru.md` — capabilities, supported import contract and limitations.
 2. `CONTRIBUTING.md` and `SECURITY.md` — data, API and contribution rules.
-3. `docs/ARCHITECTURE.md`, `docs/DATA_CONTRACT.md`, `docs/WILDBERRIES_API.md` and `docs/ROADMAP.md`.
+3. `docs/ARCHITECTURE.md`, `docs/DATA_CONTRACT.md`, `docs/WILDBERRIES_API.md`, `docs/OPERATIONS.md` and `docs/ROADMAP.md`.
 4. The selected `src/wbops/` module and its matching tests.
 5. `pyproject.toml`, `docker-compose.yml` and the relevant workflow under `.github/workflows/`.
 
 ## Architecture map
 
 - `src/wbops/`: Python package, CLI, canonical models, validation, imports, SQLite persistence, reconciliation, read-only API client and FastAPI endpoints.
+- `src/wbops/staging.py`: immutable raw API page staging, credential checks, source fingerprints and metadata listing.
+- `src/wbops/backup.py`: integrity-checked SQLite online backup and restore to a new path.
 - `app.py`: Streamlit dashboard.
 - `examples/sample_csv/`: synthetic/contract fixtures for normalized imports.
-- `docs/`: data contract, architecture, API setup, roadmap and operational boundaries.
+- `docs/`: data contract, architecture, API setup, operations, roadmap and operational boundaries.
 - `tests/`: unit, integration and failure-path tests.
 
 ## Commands
@@ -40,12 +42,23 @@ wbops reconcile
 wbops risks
 ```
 
-Raw provider staging (read-only export only):
+Raw provider staging and metadata-only inspection:
 
 ```bash
 wbops stage-wb --input data/wb-sales.json
+wbops staging --source wildberries_statistics_sales --limit 50
 wbops status
 ```
+
+Local SQLite backup and non-destructive restore:
+
+```bash
+wbops backup --output backups/wbops-backup.db
+wbops --db data/wbops-restored.db restore --input backups/wbops-backup.db
+wbops --db data/wbops-restored.db status
+```
+
+The restore target must be a new path. Review the restored database before manually switching an application to it. See `docs/OPERATIONS.md` for the restore drill and off-site backup limitations.
 
 Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller exports, generated databases or customer records.
 
@@ -59,6 +72,8 @@ Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller 
 - A stock balance is verifiable only when the source manifest confirms complete movements for the matching SKU/warehouse/time scope. If source coverage is incomplete, preserve `not_verifiable`; never infer a confirmed discrepancy from snapshots and sales alone.
 - Reconciliation uses the documented movement equation. Keep sales, returns, receipts, transfers and write-offs distinct.
 - API pages, aggregate status and dashboard metrics must not expose tokens or raw credential material.
+- Staging metadata inspection may return source, request parameters, UTC timestamps, row count and SHA-256, but must never expose `items` or `payload_json`.
+- Backup files may contain commercially sensitive seller data. Keep them outside Git and public issues. Backup/restore must use a new destination path, validate SQLite integrity and required tables, and never replace the live database automatically.
 - Keep dates/timezones, quantity semantics, returns, status groups and monetary formulas explicit.
 - No live API/network tests in ordinary CI. Use fixtures and mocks; live tests must be opt-in and explicitly authorized.
 
