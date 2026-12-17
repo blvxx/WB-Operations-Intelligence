@@ -6,7 +6,7 @@
 
 WB Operations Intelligence turns normalized orders, sales, returns, stock snapshots and inventory movements into transparent operational metrics, stock-risk signals and a verifiable inventory reconciliation report.
 
-> **Current status: runnable local MVP / synthetic demo + CSV import + optional read-only Wildberries API exports.** Live API pages can be fetched manually with a locally configured token; automated sync into SQLite is not implemented yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
+> **Current status: runnable local MVP / synthetic demo + transactional CSV import + read-only Wildberries API exports + checksum-addressed raw API staging in SQLite.** Raw provider pages can be staged locally with provenance and duplicate detection; mapping them into the canonical sales, orders and stock tables and scheduled API synchronization are not implemented yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
 
 [![CI](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -24,7 +24,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Inventory reconciliation: opening stock + receipts + returns + transfers in - sales - transfers out - write-offs = expected closing stock.
 - Explicit `not_verifiable` result when the source manifest does not confirm complete movements or two stock snapshots are unavailable.
 - Streamlit dashboard and read-only FastAPI endpoints.
-- Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
+- Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.\n- Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
 - Docker Compose, pytest and GitHub Actions CI.
 
 The synthetic demo intentionally includes one controlled stock difference so the reconciliation workflow has something to detect.
@@ -111,7 +111,7 @@ Both containers use the same local `./data` volume. The API is read-only in this
 
 A first read-only adapter is now included. It reads `WB_API_TOKEN` from the local environment and can fetch one page of Statistics orders, Statistics sales/returns, current WB-warehouse stock, or current seller-warehouse stock. Raw pages can be printed or exported locally as JSON.
 
-See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does **not** yet synchronize raw API data into SQLite. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
+See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does not normalize pages into the canonical analytics tables. To preserve an exported page for investigation, run `wbops stage-wb --input data/wb-sales.json`; repeated imports are deduplicated by checksum. `wbops status` and `GET /api/v1/source-staging` expose aggregate staging counts only. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
 
 ## API
 
@@ -121,7 +121,7 @@ See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/
 | GET | `/api/v1/summary` | KPI summary |
 | GET | `/api/v1/sales/daily` | Daily net sales |
 | GET | `/api/v1/stock-risks` | Stock coverage signals |
-| GET | `/api/v1/reconciliation` | Inventory reconciliation |
+| GET | `/api/v1/reconciliation` | Inventory reconciliation |\n| GET | `/api/v1/source-staging` | Aggregate raw-page staging counts and freshness |
 
 ## Runtime data flow
 
