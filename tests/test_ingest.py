@@ -42,3 +42,35 @@ def test_invalid_dataset_does_not_replace_existing_data(tmp_path):
         load_dataset(broken, broken_manifest, db_path)
 
     assert get_summary(db_path)["orders_count"] == before
+
+
+def test_manifest_rejects_string_boolean(tmp_path):
+    data, manifest = build_demo_dataset()
+    manifest["inventory_movements_complete"] = "false"
+    with pytest.raises(ValueError, match="JSON boolean"):
+        load_dataset(data, manifest, tmp_path / "manifest.db")
+
+
+def test_reconciliation_marks_closing_keys_without_opening_snapshot(tmp_path):
+    from wbops.analytics import get_reconciliation
+
+    data, manifest = build_demo_dataset()
+    data["stock_snapshots"] = [
+        row for row in data["stock_snapshots"]
+        if not (
+            row["sku"] == "WB-1001"
+            and row["warehouse"] == "Коледино"
+            and row["snapshot_date"] == "2026-11-18"
+        )
+    ]
+    db_path = tmp_path / "missing-opening.db"
+    load_dataset(data, manifest, db_path)
+    result = get_reconciliation(db_path)
+    missing = [
+        row for row in result["rows"]
+        if row.get("sku") == "WB-1001"
+        and row.get("warehouse") == "Коледино"
+        and row.get("status") == "not_verifiable"
+    ]
+    assert len(missing) == 1
+    assert missing[0]["reason"] == "Opening snapshot is missing"
