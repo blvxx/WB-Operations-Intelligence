@@ -8,6 +8,10 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 
 > **Current status: runnable local MVP / synthetic demo + CSV import + optional read-only Wildberries API exports.** Live API pages can be fetched manually with a locally configured token; automated sync into SQLite is not implemented yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
 
+## Architecture
+
+![WB Operations Intelligence data flow](docs/operations-pipeline.svg)
+
 ## What works now
 
 - Deterministic 30-day synthetic dataset with 10 SKUs and 3 warehouses.
