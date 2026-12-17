@@ -26,6 +26,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Streamlit dashboard and read-only FastAPI endpoints.
 - Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
 - Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
+- `wbops staging` lists staged-page metadata by source (request parameters, fetch/import times, row count and SHA-256) without printing raw order, sales or stock records.
 - Docker Compose, 76 pytest tests and GitHub Actions CI on Python 3.11 / 3.12.
 
 The synthetic demo intentionally includes one controlled stock difference so the reconciliation workflow has something to detect.
