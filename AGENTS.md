@@ -1,0 +1,86 @@
+# AGENTS.md — WB Operations Intelligence
+
+Read this guide before editing code. This is a local-first marketplace operations analytics MVP, not a production accounting system or automated seller-account manager.
+
+## First reads
+
+1. `README.md` and `README.ru.md` — capabilities, supported import contract and limitations.
+2. `CONTRIBUTING.md` and `SECURITY.md` — data, API and contribution rules.
+3. `docs/ARCHITECTURE.md`, `docs/DATA_CONTRACT.md`, `docs/WILDBERRIES_API.md`, `docs/OPERATIONS.md` and `docs/ROADMAP.md`.
+4. The selected `src/wbops/` module and its matching tests.
+5. `pyproject.toml`, `docker-compose.yml` and the relevant workflow under `.github/workflows/`.
+
+## Architecture map
+
+- `src/wbops/`: Python package, CLI, canonical models, validation, imports, SQLite persistence, reconciliation, read-only API client and FastAPI endpoints.
+- `src/wbops/staging.py`: immutable raw API page staging, credential checks, source fingerprints and metadata listing.
+- `src/wbops/backup.py`: integrity-checked SQLite online backup and restore to a new path.
+- `app.py`: Streamlit dashboard.
+- `examples/sample_csv/`: synthetic/contract fixtures for normalized imports.
+- `docs/`: data contract, architecture, API setup, operations, roadmap and operational boundaries.
+- `tests/`: unit, integration and failure-path tests.
+
+## Commands
+
+Python 3.11+.
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check src tests app.py
+pytest
+wbops demo
+streamlit run app.py
+uvicorn wbops.api:app --reload
+```
+
+CSV import and analysis:
+
+```bash
+wbops ingest --directory examples/sample_csv
+wbops status
+wbops reconcile
+wbops risks
+```
+
+Raw provider staging and metadata-only inspection:
+
+```bash
+wbops stage-wb --input data/wb-sales.json
+wbops staging --source wildberries_statistics_sales --limit 50
+wbops status
+```
+
+Local SQLite backup and non-destructive restore:
+
+```bash
+wbops backup --output backups/wbops-backup.db
+wbops --db data/wbops-restored.db restore --input backups/wbops-backup.db
+wbops --db data/wbops-restored.db status
+```
+
+The restore target must be a new path. Review the restored database before manually switching an application to it. See `docs/OPERATIONS.md` for the restore drill and off-site backup limitations.
+
+Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller exports, generated databases or customer records.
+
+## Data and reconciliation invariants
+
+- Demo rows are synthetic. Do not mix them with a seller's real exports or present them as marketplace facts.
+- CSV import is validated and transactional: invalid input must not replace the last accepted dataset.
+- Keep source provenance, request/fetch time and stable page identity for provider staging.
+- Raw WB API pages in SQLite staging are not canonical sales/orders/stock rows. Staging is not normalization or synchronization.
+- The WB adapter is read-only. Do not add order edits, supplies, pricing writes, campaign changes or other seller-side effects.
+- A stock balance is verifiable only when the source manifest confirms complete movements for the matching SKU/warehouse/time scope. If source coverage is incomplete, preserve `not_verifiable`; never infer a confirmed discrepancy from snapshots and sales alone.
+- Reconciliation uses the documented movement equation. Keep sales, returns, receipts, transfers and write-offs distinct.
+- API pages, aggregate status and dashboard metrics must not expose tokens or raw credential material.
+- Staging metadata inspection may return source, request parameters, UTC timestamps, row count and SHA-256, but must never expose `items` or `payload_json`.
+- Backup files may contain commercially sensitive seller data. Keep them outside Git and public issues. Backup/restore must use a new destination path, validate SQLite integrity and required tables, and never replace the live database automatically.
+- Keep dates/timezones, quantity semantics, returns, status groups and monetary formulas explicit.
+- No live API/network tests in ordinary CI. Use fixtures and mocks; live tests must be opt-in and explicitly authorized.
+
+## Change rules
+
+- Add tests for malformed headers/rows, duplicate IDs, fractional/negative quantities, missing fields, incomplete source coverage and rollback behavior when relevant.
+- Update both English and Russian READMEs when public behavior changes.
+- Update the data contract and architecture docs whenever canonical fields or reconciliation semantics change.
+- Do not claim final accounting totals, full stock reconciliation, scheduled sync or production deployment without supporting evidence.
+- Preserve read-only behavior and safe failure defaults.
