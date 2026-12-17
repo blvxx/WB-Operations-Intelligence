@@ -14,7 +14,7 @@ from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.demo import load_demo
 from wbops.ingest import load_dataset, read_csv_bundle
 from wbops.providers.wildberries import WildberriesAPIError, WildberriesClient
-from wbops.staging import get_staging_summary, stage_wb_export
+from wbops.staging import ALLOWED_SOURCES, get_staging_summary, list_staged_pages, stage_wb_export
 
 
 def _write_json(payload: dict[str, Any], output: str) -> None:
@@ -44,6 +44,20 @@ def build_parser() -> argparse.ArgumentParser:
         "stage-wb", help="Preserve a raw Wildberries API JSON export in local SQLite staging"
     )
     stage_parser.add_argument("--input", required=True, help="JSON file written by a wb-* command")
+    staging_parser = subparsers.add_parser(
+        "staging", help="Inspect metadata for locally staged Wildberries pages"
+    )
+    staging_parser.add_argument(
+        "--source",
+        choices=sorted(ALLOWED_SOURCES),
+        help="Show only pages from this Wildberries source",
+    )
+    staging_parser.add_argument(
+        "--limit",
+        type=int,
+        default=100,
+        help="Maximum number of pages to show (1-500; default: 100)",
+    )
     subparsers.add_parser("status", help="Show dataset and source-staging summary")
     subparsers.add_parser(
         "reconcile", help="Reconcile opening stock, movements and closing stock"
@@ -167,6 +181,14 @@ def main() -> None:
         try:
             result = stage_wb_export(args.input, args.db)
         except (FileNotFoundError, ValueError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "staging":
+        try:
+            result = list_staged_pages(args.db, source=args.source, limit=args.limit)
+        except ValueError as exc:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return

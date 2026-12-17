@@ -71,6 +71,14 @@ wbops status
 
 The staging table is `api_staging_pages`. The SHA-256 is calculated from the stable page identity (source, request parameters and item records), excluding fetch time and display notes. Downloading the same page again later therefore returns `already_staged` and does not create another row; the original payload and first fetch time remain stored. Staging rejects malformed source metadata, mismatched row counts, timezone-naive fetch timestamps, non-finite JSON numbers, common credential aliases and oversized exports. The read-only `GET /api/v1/source-staging` endpoint exposes aggregate page / record counts and latest fetch time, never raw page contents.
 
+Inspect individual staged-page metadata locally without printing raw provider records:
+
+```bash
+wbops staging --source wildberries_statistics_sales --limit 50
+```
+
+The `--source` filter is optional; `--limit` accepts 1–500 (default 100). Each result shows the source, request parameters, UTC fetch/import timestamps, row count and page SHA-256. The command intentionally omits `items` and `payload_json`; treat request parameters and checksums as local operational metadata and do not post exports or database contents publicly.
+
 Raw orders and sales can contain sensitive commercial information. Keep the SQLite database and JSON exports on the seller's local machine, outside version control, and do not attach them to public issues.
 
 ## Rate limits and time boundaries

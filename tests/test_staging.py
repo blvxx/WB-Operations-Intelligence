@@ -5,7 +5,7 @@ import json
 import pytest
 
 from wbops.db import connect
-from wbops.staging import get_staging_summary, stage_wb_export
+from wbops.staging import get_staging_summary, list_staged_pages, stage_wb_export
 
 
 def export_payload(**overrides):
@@ -197,3 +197,98 @@ def test_staging_normalizes_fetch_timestamps_to_utc_before_aggregation(tmp_path)
     summary = get_staging_summary(database)
     assert summary["page_count"] == 2
     assert summary["last_fetched_at"] == "2026-12-17T12:00:00+00:00"
+
+def test_list_staged_pages_filters_and_returns_metadata_without_raw_items(tmp_path):
+    source = tmp_path / "page.json"
+    database = tmp_path / "wbops.db"
+    sales_payload = export_payload(
+        request={"dateFrom": "2026-12-01T00:00:00", "flag": 0},
+        items=[{"srid": "private-order-id", "nmId": 123}],
+    )
+    write_export(source, sales_payload)
+    stage_wb_export(source, database)
+
+    orders_payload = export_payload(
+        source="wildberries_statistics_orders",
+        request={"dateFrom": "2026-12-02T00:00:00", "flag": 1},
+        items=[{"srid": "private-order-id-2", "nmId": 456}],
+    )
+    write_export(source, orders_payload)
+    stage_wb_export(source, database)
+
+    result = list_staged_pages(
+        database,
+        source="wildberries_statistics_sales",
+        limit=10,
+    )
+
+    assert result["source_filter"] == "wildberries_statistics_sales"
+    assert result["limit"] == 10
+    assert result["page_count"] == 1
+    page = result["pages"][0]
+    assert page["source"] == "wildberries_statistics_sales"
+    assert page["request"] == {"dateFrom": "2026-12-01T00:00:00", "flag": 0}
+    assert len(page["page_sha256"]) == 64
+    assert page["row_count"] == 1
+    assert "payload_json" not in page
+    assert "items" not in page
+    assert "private-order-id" not in json.dumps(page)
+
+
+def test_list_staged_pages_limits_results_and_validates_filters(tmp_path):
+    source = tmp_path / "page.json"
+    database = tmp_path / "wbops.db"
+    for offset in range(3):
+        payload = export_payload(
+            request={"dateFrom": f"2026-12-0{offset + 1}T00:00:00", "flag": 0},
+        )
+        write_export(source, payload)
+        stage_wb_export(source, database)
+
+    assert list_staged_pages(database, limit=2)["page_count"] == 2
+    with pytest.raises(ValueError, match="Unsupported Wildberries source filter"):
+        list_staged_pages(database, source="unknown")
+    for invalid_limit in (0, 501, True, 1.5):
+        with pytest.raises(ValueError, match="limit must be an integer"):
+            list_staged_pages(database, limit=invalid_limit)
+
+
+def test_staging_cli_prints_only_filtered_page_metadata(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from wbops.cli import main
+
+    source = tmp_path / "page.json"
+    database = tmp_path / "wbops.db"
+    payload = export_payload(
+        items=[{"srid": "must-not-be-printed", "nmId": 123}],
+        request={"dateFrom": "2026-12-01T00:00:00", "flag": 0},
+    )
+    write_export(source, payload)
+    stage_wb_export(source, database)
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "wbops",
+            "--db",
+            str(database),
+            "staging",
+            "--source",
+            "wildberries_statistics_sales",
+            "--limit",
+            "25",
+        ],
+    )
+
+    main()
+
+    output = capsys.readouterr().out
+    result = json.loads(output)
+    assert result["page_count"] == 1
+    assert result["pages"][0]["request"]["flag"] == 0
+    assert len(result["pages"][0]["page_sha256"]) == 64
+    assert "must-not-be-printed" not in output
+    assert "payload_json" not in output
+
