@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from wbops import api
 
 
-def test_read_only_api_health_and_analytics_routes(monkeypatch):
+def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
     monkeypatch.setattr(api, "init_db", lambda: None)
     monkeypatch.setattr(api, "get_summary", lambda: {
         "gross_sales": 1200.0,
@@ -25,6 +25,12 @@ def test_read_only_api_health_and_analytics_routes(monkeypatch):
         "not_verifiable_count": 0,
         "rows": [{"sku": "DEMO-001", "difference": -2, "status": "discrepancy"}],
     })
+    monkeypatch.setattr(api, "get_staging_summary", lambda: {
+        "page_count": 2,
+        "record_count": 4,
+        "last_fetched_at": "2026-12-17T10:00:00+00:00",
+        "by_source": [],
+    })
 
     with TestClient(api.app) as client:
         health = client.get("/health")
@@ -32,6 +38,7 @@ def test_read_only_api_health_and_analytics_routes(monkeypatch):
         daily = client.get("/api/v1/sales/daily")
         risks = client.get("/api/v1/stock-risks")
         reconciliation = client.get("/api/v1/reconciliation")
+        staging = client.get("/api/v1/source-staging")
 
     assert health.status_code == 200
     assert health.json() == {
@@ -47,10 +54,16 @@ def test_read_only_api_health_and_analytics_routes(monkeypatch):
     assert reconciliation.status_code == 200
     assert reconciliation.json()["status"] == "verified"
     assert reconciliation.json()["discrepancy_count"] == 1
+    assert staging.status_code == 200
+    assert staging.json()["page_count"] == 2
+    assert staging.json()["record_count"] == 4
 
 
 def test_analytics_api_is_read_only(monkeypatch):
     monkeypatch.setattr(api, "init_db", lambda: None)
+    monkeypatch.setattr(api, "get_staging_summary", lambda: {})
     with TestClient(api.app) as client:
         response = client.post("/api/v1/summary")
+        staging_write = client.post("/api/v1/source-staging")
     assert response.status_code == 405
+    assert staging_write.status_code == 405
