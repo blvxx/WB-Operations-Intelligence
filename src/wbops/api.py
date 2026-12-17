@@ -1,4 +1,4 @@
-"""Read-only FastAPI endpoints for the local analytics dataset."""
+"""Read-only FastAPI endpoints for local marketplace analytics and source staging."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
 from wbops.db import get_summary, init_db
+from wbops.staging import get_staging_summary
 
 
 @asynccontextmanager
@@ -20,8 +21,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="WB Operations Intelligence API",
-    version="0.1.0",
-    description="Read-only analytics over a local demo or imported CSV dataset.",
+    version="0.2.0",
+    description="Read-only analytics and aggregate source-staging status for a local dataset.",
     lifespan=lifespan,
 )
 
@@ -49,3 +50,9 @@ def stock_risks() -> list[dict]:
 @app.get("/api/v1/reconciliation")
 def reconciliation() -> dict:
     return get_reconciliation()
+
+
+@app.get("/api/v1/source-staging")
+def source_staging() -> dict:
+    """Expose counts and freshness only; raw seller payloads remain local."""
+    return get_staging_summary()
