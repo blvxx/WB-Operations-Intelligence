@@ -8,7 +8,7 @@ import pytest
 
 from wbops.backup import backup_database, restore_database
 from wbops.cli import main
-from wbops.db import connect, get_summary, get_staging_summary
+from wbops.db import connect, get_staging_summary, get_summary
 from wbops.demo import load_demo
 from wbops.staging import stage_wb_export
 
