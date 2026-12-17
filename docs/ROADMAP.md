@@ -25,6 +25,12 @@
 - [ ] Add data freshness and partial-sync warnings
 - [ ] Map only documented fields with explicit warehouse, currency and report-period semantics
 
+## Phase 2 — operational recovery (in progress)
+
+- [ ] Add verified SQLite online backup and non-destructive restore commands.
+- [ ] Test backup/restore round-trip for canonical data and raw API staging.
+- [ ] Document a separate-storage backup policy and operator restore drill.
+
 ## Phase 3 — operations and finance
 
 - [ ] Sales / returns / orders reconciliation by source report period
