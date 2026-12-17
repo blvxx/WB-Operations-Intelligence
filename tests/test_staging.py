@@ -94,3 +94,82 @@ def test_stage_wb_export_rejects_non_json_input(tmp_path):
     source.write_text("{bad json", encoding="utf-8")
     with pytest.raises(ValueError, match="valid UTF-8 JSON"):
         stage_wb_export(source, tmp_path / "wbops.db")
+
+
+
+def test_staging_deduplicates_same_api_page_across_fetch_timestamps(tmp_path):
+    source = tmp_path / "page.json"
+    database = tmp_path / "wbops.db"
+    first_payload = export_payload()
+    write_export(source, first_payload)
+    first = stage_wb_export(source, database)
+
+    later_payload = {
+        **first_payload,
+        "fetched_at": "2026-12-17T11:00:00+00:00",
+        "note": "The same provider page was fetched again later",
+    }
+    write_export(source, later_payload)
+    second = stage_wb_export(source, database)
+
+    assert first["page_sha256"] == second["page_sha256"]
+    assert second["status"] == "already_staged"
+    with connect(database) as connection:
+        count = connection.execute("SELECT COUNT(*) AS total FROM api_staging_pages").fetchone()
+        stored = connection.execute("SELECT payload_json FROM api_staging_pages").fetchone()
+    assert count["total"] == 1
+    assert json.loads(stored["payload_json"])["fetched_at"] == first_payload["fetched_at"]
+
+
+def test_staging_identity_changes_when_request_or_items_change(tmp_path):
+    source = tmp_path / "page.json"
+    database = tmp_path / "wbops.db"
+    base = export_payload()
+    write_export(source, base)
+    first = stage_wb_export(source, database)
+
+    changed_request = {**base, "request": {"dateFrom": "2026-12-02T00:00:00", "flag": 0}}
+    write_export(source, changed_request)
+    second = stage_wb_export(source, database)
+
+    changed_items = {
+        **base,
+        "items": [{"srid": "different", "nmId": 123, "warehouseName": "Demo"}],
+    }
+    write_export(source, changed_items)
+    third = stage_wb_export(source, database)
+
+    assert len({first["page_sha256"], second["page_sha256"], third["page_sha256"]}) == 3
+    assert get_staging_summary(database)["page_count"] == 3
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["accessToken", "api-key", "x-api-key", "refresh_token", "clientSecret", "set-cookie"],
+)
+def test_stage_wb_export_rejects_common_credential_aliases(tmp_path, key):
+    source = tmp_path / "secret.json"
+    write_export(source, export_payload(items=[{"srid": "one", key: "secret-value"}]))
+    with pytest.raises(ValueError, match="sensitive field"):
+        stage_wb_export(source, tmp_path / "wbops.db")
+
+
+def test_stage_wb_export_rejects_non_string_source_and_non_finite_json(tmp_path):
+    source = tmp_path / "invalid.json"
+    write_export(source, export_payload(source=["wildberries_statistics_sales"]))
+    with pytest.raises(ValueError, match="Unsupported Wildberries source"):
+        stage_wb_export(source, tmp_path / "wbops.db")
+
+    source.write_text('{"value": NaN}', encoding="utf-8")
+    with pytest.raises(ValueError, match="finite numbers"):
+        stage_wb_export(source, tmp_path / "wbops.db")
+
+
+def test_stage_wb_export_rejects_files_over_size_limit(tmp_path, monkeypatch):
+    from wbops import staging
+
+    source = tmp_path / "oversized.json"
+    source.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(staging, "MAX_EXPORT_BYTES", 1)
+    with pytest.raises(ValueError, match="size limit"):
+        stage_wb_export(source, tmp_path / "wbops.db")

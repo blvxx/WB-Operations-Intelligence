@@ -16,14 +16,31 @@ ALLOWED_SOURCES = {
     "wildberries_analytics_wb_warehouses",
     "wildberries_analytics_seller_warehouses",
 }
-SENSITIVE_KEYS = {"authorization", "cookie", "set-cookie", "token", "api_token", "wb_api_token"}
+MAX_EXPORT_BYTES = 100 * 1024 * 1024
+MAX_EXPORT_ROWS = 250_000
+SENSITIVE_NORMALIZED_KEYS = {
+    "authorization", "proxyauthorization", "cookie", "setcookie", "token",
+    "apitoken", "wbapitoken", "accesstoken", "refreshtoken", "apikey",
+    "xapikey", "secret", "clientsecret", "password", "bearer",
+}
+
+
+def _normalise_key(value: Any) -> str:
+    return "".join(character for character in str(value).lower() if character.isalnum())
+
+
+def _is_sensitive_key(value: Any) -> bool:
+    key = _normalise_key(value)
+    return (
+        key in SENSITIVE_NORMALIZED_KEYS
+        or key.endswith(("token", "apikey", "secret", "password", "authorization", "cookie"))
+    )
 
 
 def _reject_credentials(value: Any, path: str = "payload") -> None:
     if isinstance(value, dict):
         for key, child in value.items():
-            normalized = str(key).strip().lower().replace("-", "_")
-            if normalized in SENSITIVE_KEYS:
+            if _is_sensitive_key(key):
                 raise ValueError(f"{path}: sensitive field {key!r} must not be staged")
             _reject_credentials(child, f"{path}.{key}")
     elif isinstance(value, list):
@@ -31,26 +48,39 @@ def _reject_credentials(value: Any, path: str = "payload") -> None:
             _reject_credentials(child, f"{path}[{index}]")
 
 
+def _reject_non_finite_json_constant(value: str) -> None:
+    raise ValueError(f"Non-standard JSON numeric constant {value!r} is not allowed")
+
+
 def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -> dict[str, Any]:
     """Store one CLI JSON export as an immutable, checksum-addressed staging page.
 
-    The raw rows are deliberately not mapped into sales/orders/stock tables. Their
-    provider-specific meaning must be validated before any normalized import.
+    The checksum covers the stable page identity (source, request and item records),
+    not fetched_at or display notes. A later retrieval of the same provider page
+    is therefore idempotent while its original payload and first-seen timestamp
+    remain preserved in SQLite.
     """
     source_path = Path(input_file)
     if not source_path.is_file():
         raise FileNotFoundError(f"Wildberries export file does not exist: {source_path}")
+    if source_path.stat().st_size > MAX_EXPORT_BYTES:
+        raise ValueError(
+            f"Wildberries export exceeds the {MAX_EXPORT_BYTES // (1024 * 1024)} MiB size limit"
+        )
 
     try:
-        payload = json.loads(source_path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("Wildberries export must be a valid UTF-8 JSON file") from exc
+        payload = json.loads(
+            source_path.read_text(encoding="utf-8"),
+            parse_constant=_reject_non_finite_json_constant,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ValueError("Wildberries export must be valid UTF-8 JSON with finite numbers") from exc
 
     if not isinstance(payload, dict):
         raise ValueError("Wildberries export must contain a JSON object")
 
     source = payload.get("source")
-    if source not in ALLOWED_SOURCES:
+    if not isinstance(source, str) or source not in ALLOWED_SOURCES:
         raise ValueError(f"Unsupported Wildberries source: {source!r}")
 
     fetched_at = payload.get("fetched_at")
@@ -69,14 +99,25 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
         raise ValueError("Wildberries export request must be a JSON object")
     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
         raise ValueError("Wildberries export items must be an array of JSON objects")
+    if len(items) > MAX_EXPORT_ROWS:
+        raise ValueError(f"Wildberries export cannot contain more than {MAX_EXPORT_ROWS} rows")
 
     row_count = payload.get("row_count", len(items))
     if isinstance(row_count, bool) or not isinstance(row_count, int) or row_count != len(items):
         raise ValueError("row_count must equal the number of items")
 
     _reject_credentials(payload)
-    canonical_payload = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    payload_sha256 = hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
+    canonical_payload = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+    stable_identity = json.dumps(
+        {"source": source, "request": request, "items": items},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    payload_sha256 = hashlib.sha256(stable_identity.encode("utf-8")).hexdigest()
     imported_at = datetime.now(UTC).isoformat(timespec="seconds")
     init_db(db_path)
 
