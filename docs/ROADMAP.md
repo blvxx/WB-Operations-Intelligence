@@ -27,9 +27,9 @@
 
 ## Operations and recovery — P0 (in progress)
 
-- [ ] Add verified SQLite online backup and non-destructive restore commands.
-- [ ] Test backup/restore round-trip for canonical data and raw API staging.
-- [ ] Document a separate-storage backup policy and operator restore drill.
+- [x] Add verified SQLite online backup and non-destructive restore commands.
+- [x] Test backup/restore round-trip for canonical data and raw API staging (Linux Python 3.11/3.12 CI passed; Windows validation is added as a dedicated job in this PR).
+- [x] Document a separate-storage backup policy and operator restore drill.
 
 ## Phase 3 — operations and finance
 
