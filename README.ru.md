@@ -1,10 +1,20 @@
 # WB Operations Intelligence
 
+[English version](README.md)
+
+[![CI](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml) [![Лицензия: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) · [Участие в разработке](CONTRIBUTING.md) · [Безопасность](SECURITY.md)
+
 **Локальная система операционной аналитики маркетплейса — MVP.**
 
 WB Operations Intelligence принимает нормализованные выгрузки заказов, продаж, возвратов, снимков остатков и складских движений. На их основе рассчитывает показатели, оценивает риск нехватки товара и выполняет проверяемую сверку остатков.
 
 > **Текущий статус: запускаемый локальный MVP / синтетическое демо + импорт CSV + read-only выгрузки Wildberries API.** Реальные страницы API можно получать вручную с токеном, заданным только в локальном окружении; автоматической синхронизации в SQLite пока нет. Все демонстрационные записи синтетические и не являются данными продавца.
+
+## Архитектура
+
+![Поток данных WB Operations Intelligence](docs/operations-pipeline.svg)
+
+Подробности: [архитектура](docs/ARCHITECTURE.md) · [контракт данных](docs/DATA_CONTRACT.md) · [ограничения и план развития](docs/ROADMAP.md).
 
 ## Что уже работает
 
