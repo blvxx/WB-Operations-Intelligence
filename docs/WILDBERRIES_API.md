@@ -59,6 +59,20 @@ The orders and sales commands perform one request only. With the default `--flag
 
 If `--output` is omitted, JSON is printed to stdout. Order and sales exports are raw source data: keep them local and review them before sharing.
 
+## Preserve an export in the local staging layer
+
+After fetching a page to a local JSON file, preserve it for investigation without interpreting provider-specific fields:
+
+```bash
+wbops wb-sales --date-from "2026-12-17T00:00:00" --output data/wb-sales.json
+wbops stage-wb --input data/wb-sales.json
+wbops status
+```
+
+The staging table is `api_staging_pages`. A canonical JSON representation is hashed with SHA-256; importing the same page again returns `already_staged` and does not create another row. Staging rejects unknown source types, mismatched row counts, timezone-naive fetch timestamps and credential-like fields. The read-only `GET /api/v1/source-staging` endpoint exposes aggregate page / record counts and latest fetch time, never raw page contents.
+
+Raw orders and sales can contain sensitive commercial information. Keep the SQLite database and JSON exports on the seller's local machine, outside version control, and do not attach them to public issues.
+
 ## Rate limits and time boundaries
 
 The adapter deliberately does not retry, auto-paginate, or run requests in parallel. Rate limits vary by method and token category. The official docs currently specify:
