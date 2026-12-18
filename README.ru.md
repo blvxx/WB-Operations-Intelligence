@@ -177,7 +177,7 @@ Staging ограничивает размер файла 100 МиБ и стра�
 
 ### Проверка
 
-Последний CI на Python 3.11 и 3.12: **76 тестов пройдены**, Ruff без замечаний. Проверки покрывают raw staging и дедупликацию, валидацию источника и секретов, malformed API responses и параметры, качество normalized import, транзакционную безопасность и семантику сверки. См. [запуски CI](https://github.com/blvxx/WB-Operations-Intelligence/actions).
+Последний CI на Python 3.11 и 3.12: **98 тестов пройдены**, Ruff без замечаний. Проверки покрывают raw staging и дедупликацию, валидацию источника и секретов, malformed API responses и параметры, качество normalized import, транзакционную безопасность и семантику сверки. См. [запуски CI](https://github.com/blvxx/WB-Operations-Intelligence/actions).
 
 
 ## Реестр внешних идентификаторов
@@ -193,3 +193,16 @@ Staging ограничивает размер файла 100 МиБ и стра�
 данных; связи с удалёнными SKU очищаются в той же транзакции. Реестр — это подготовка
 к нормализации, а не сама нормализация: сырые страницы Wildberries по-прежнему не
 превращаются автоматически в продажи, заказы или остатки.
+
+
+Регистрация соответствий через CLI:
+
+```bash
+wbops identity product-add --identifier-type nm_id --identifier-value 123456 --sku SKU-001 --account-scope seller-main --source manual
+wbops identity product-resolve --identifier-type nm_id --identifier-value 123456 --account-scope seller-main
+wbops identity warehouse-add --warehouse-type wb --provider-warehouse-id 77 --canonical-warehouse Kol-edino --account-scope seller-main --source manual
+wbops identity status
+```
+
+Используй стабильный несекретный псевдоним в `--account-scope` для каждого аккаунта.
+Конфликт существующего ID будет отклонён; команда не переназначает его молча.

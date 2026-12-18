@@ -147,6 +147,18 @@ The registry is a prerequisite for normalization, not a normalizer. Raw provider
 remain staged separately, and no WB API rows are promoted into canonical sales, orders
 or stock facts yet.
 
+Register and resolve mappings locally:
+
+```bash
+wbops identity product-add --identifier-type nm_id --identifier-value 123456 --sku SKU-001 --account-scope seller-main --source manual
+wbops identity product-resolve --identifier-type nm_id --identifier-value 123456 --account-scope seller-main
+wbops identity warehouse-add --warehouse-type wb --provider-warehouse-id 77 --canonical-warehouse Kol-edino --account-scope seller-main --source manual
+wbops identity status
+```
+
+Use a stable non-secret `--account-scope` alias for each seller account. Conflicts are rejected;
+the CLI never silently remaps an existing external ID.
+
 ## API
 
 | Method | Endpoint | Purpose |
@@ -214,4 +226,4 @@ Staging limits exports to 100 MiB and pages to 250,000 records, rejects non-stan
 
 ### Verification
 
-Latest CI on Python 3.11 and 3.12: **76 tests passed**, Ruff clean. The automated suite covers raw-page staging and deduplication, source/credential validation, malformed API responses and parameters, normalized import quality, transactional safety and reconciliation result semantics. See [CI runs](https://github.com/blvxx/WB-Operations-Intelligence/actions).
+Latest CI on Python 3.11 and 3.12: **98 tests passed**, Ruff clean. The automated suite covers raw-page staging and deduplication, source/credential validation, malformed API responses and parameters, normalized import quality, transactional safety and reconciliation result semantics. See [CI runs](https://github.com/blvxx/WB-Operations-Intelligence/actions).
