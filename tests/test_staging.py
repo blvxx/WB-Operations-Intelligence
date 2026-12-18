@@ -292,3 +292,64 @@ def test_staging_cli_prints_only_filtered_page_metadata(tmp_path, monkeypatch, c
     assert "must-not-be-printed" not in output
     assert "payload_json" not in output
 
+
+CANONICAL_TABLES = (
+    "products",
+    "sales",
+    "orders",
+    "stock_snapshots",
+    "inventory_movements",
+    "dataset_meta",
+)
+
+
+def canonical_snapshot(database):
+    """Capture canonical business rows and provenance metadata in stable order."""
+    with connect(database) as connection:
+        return {
+            table: [
+                tuple(row)
+                for row in connection.execute(
+                    f"SELECT * FROM {table} ORDER BY rowid"
+                ).fetchall()
+            ]
+            for table in CANONICAL_TABLES
+        }
+
+
+def test_raw_staging_does_not_mutate_accepted_canonical_dataset(loaded_db, tmp_path):
+    from wbops.db import get_summary
+
+    before_rows = canonical_snapshot(loaded_db)
+    before_summary = get_summary(loaded_db)
+    source = tmp_path / "api-sales.json"
+    write_export(source, export_payload())
+
+    result = stage_wb_export(source, loaded_db)
+
+    assert result["status"] == "staged"
+    assert canonical_snapshot(loaded_db) == before_rows
+    assert get_summary(loaded_db) == before_summary
+    with connect(loaded_db) as connection:
+        staged_count = connection.execute(
+            "SELECT COUNT(*) AS total FROM api_staging_pages"
+        ).fetchone()["total"]
+    assert staged_count == 1
+
+
+def test_malformed_raw_api_export_cannot_mutate_accepted_canonical_dataset(
+    loaded_db, tmp_path
+):
+    before_rows = canonical_snapshot(loaded_db)
+    source = tmp_path / "malformed-api-export.json"
+    source.write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="valid UTF-8 JSON"):
+        stage_wb_export(source, loaded_db)
+
+    assert canonical_snapshot(loaded_db) == before_rows
+    with connect(loaded_db) as connection:
+        staged_count = connection.execute(
+            "SELECT COUNT(*) AS total FROM api_staging_pages"
+        ).fetchone()["total"]
+    assert staged_count == 0
