@@ -4,7 +4,7 @@
 
 ## P0 — make current data state trustworthy
 
-- [ ] Add a clear source-status panel: synthetic, CSV import, raw API staged, normalized or missing.
+- [x] Add a clear source-status panel in Streamlit and `GET /api/v1/source-status`: synthetic, CSV import, raw API staged, normalized or missing. The panel keeps raw staging separate from canonical records.
 - [x] Add a CLI command to inspect staged provider pages by source, request parameters, fetch time and checksum. `wbops staging` is bounded to 1–500 results and omits raw items/payload JSON.
 - [x] Verify staging deduplication for identical pages and safe separation for different parameters/date ranges.
 - [x] Add failure tests proving malformed CSV/API payloads cannot replace accepted canonical data. CSV validation is transactional; regression tests now compare every canonical table and dataset metadata before/after valid raw staging and malformed API input.
@@ -13,7 +13,7 @@
 
 ## P1 — normalize Wildberries staging
 
-- [ ] Define a versioned mapping contract for orders, sales/returns and stock exports.
+- [x] Define a machine-readable v1.0.0 mapping contract for orders, sales/returns and both stock exports. It is specification-only; all automatic normalization gates remain blocked until the listed identity, status, currency and inventory metric semantics are resolved.
 - [ ] Preserve raw page bytes/hash alongside normalized records for traceability.
 - [ ] Add schema-drift handling for missing, added and changed provider fields.
 - [ ] Normalize only after mapping rules and timestamp/quantity semantics are documented.
