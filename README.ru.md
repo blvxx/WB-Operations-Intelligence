@@ -177,7 +177,7 @@ Staging ограничивает размер файла 100 МиБ и стра�
 
 ### Проверка
 
-Последний CI на Python 3.11 и 3.12: **98 тестов пройдены**, Ruff без замечаний. Проверки покрывают raw staging и дедупликацию, валидацию источника и секретов, malformed API responses и параметры, качество normalized import, транзакционную безопасность и семантику сверки. См. [запуски CI](https://github.com/blvxx/WB-Operations-Intelligence/actions).
+Последний CI на Python 3.11 и 3.12: **100 тестов пройдены**, Ruff без замечаний. Проверки покрывают raw staging и дедупликацию, валидацию источника и секретов, malformed API responses и параметры, качество normalized import, транзакционную безопасность и семантику сверки. См. [запуски CI](https://github.com/blvxx/WB-Operations-Intelligence/actions).
 
 
 ## Реестр внешних идентификаторов
