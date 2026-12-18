@@ -69,7 +69,7 @@ wbops stage-wb --input data/wb-sales.json
 wbops status
 ```
 
-The staging table is `api_staging_pages`. The SHA-256 is calculated from the stable page identity (source, request parameters and item records), excluding fetch time and display notes. Downloading the same page again later therefore returns `already_staged` and does not create another row; the original payload and first fetch time remain stored. Staging rejects malformed source metadata, mismatched row counts, timezone-naive fetch timestamps, non-finite JSON numbers, common credential aliases and oversized exports. The read-only `GET /api/v1/source-staging` endpoint exposes aggregate page / record counts and latest fetch time, never raw page contents.
+The staging table is `api_staging_pages`. The SHA-256 is calculated from the stable page identity (source, request parameters and item records), excluding fetch time and display notes. Downloading the same page again later therefore returns `already_staged` and does not create another row; the original payload and first fetch time remain stored. Staging rejects malformed source metadata, mismatched row counts, timezone-naive fetch timestamps, non-finite JSON numbers, common credential aliases and oversized exports. The read-only `GET /api/v1/source-staging` endpoint exposes aggregate page / record counts and latest fetch time, never raw page contents. `GET /api/v1/source-status` also reports the canonical dataset origin and makes the raw-not-normalized state explicit.
 
 Inspect individual staged-page metadata locally without printing raw provider records:
 
@@ -105,3 +105,12 @@ Official references:
 - A current stock snapshot and sales rows do not establish a complete movement ledger. The project's stock reconciliation remains `not_verifiable` unless the input includes complete stock-changing movements and comparable opening / closing snapshots.
 
 These boundaries are intentional. The next step is a tested normalization layer that preserves source IDs, time ranges, token scope, report type and original payload before mapping provider fields into business metrics.
+
+
+## Normalization contract and legacy endpoint migration
+
+The current raw staging sources have a machine-readable mapping specification: [Wildberries normalization contract v1.0.0](WILDBERRIES_NORMALIZATION_V1.md). It is specification-only: it does not activate a mapper. All current provider endpoints remain blocked for automatic canonical writes until source IDs, order state, sale/return direction, currency and stock metric semantics are resolved with fixtures.
+
+WB has announced `POST /api/analytics/v1/order-feed` as a replacement for the legacy Statistics orders and sales methods. Those methods continue to work, but WB says they will be disabled in the future and will announce the date separately. Evaluate Order Feed before investing in a production synchronizer for the legacy endpoints.
+
+Do not map WB-warehouse `quantity` to physical `stock_snapshots.on_hand`: the official documentation defines it as quantity available for customers to add to their cart. Transit fields remain separate metrics.
