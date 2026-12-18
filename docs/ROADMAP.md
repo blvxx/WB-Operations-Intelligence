@@ -19,11 +19,13 @@
 - [x] Add a read-only token-based client for Statistics orders / sales and Analytics WB / seller stock endpoints
 - [x] Add one-page CLI exports to local JSON without storing the token
 - [x] Add generic checksum-addressed raw API page staging with source, request and fetch provenance
+- [x] Add a source-status panel and read-only API endpoint separating synthetic/CSV canonical data from raw API staging
+- [x] Define a machine-readable Wildberries normalization contract v1.0.0; runtime mapping intentionally remains blocked
 - [ ] Normalize raw provider pages into source-specific staging tables
 - [ ] Persist source IDs, report IDs, source timestamps, report windows and durable cursors
 - [ ] Orchestrate pagination, token-specific rate limits, retries and idempotent imports
 - [ ] Add data freshness and partial-sync warnings
-- [ ] Map only documented fields with explicit warehouse, currency and report-period semantics
+- [ ] Map only documented fields with explicit warehouse, currency and report-period semantics after the v1 contract gates are satisfied
 
 ## Operations and recovery — P0 (in progress)
 
