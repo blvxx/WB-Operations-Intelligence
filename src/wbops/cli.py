@@ -20,6 +20,7 @@ from wbops.identity import (
     resolve_product_identifier,
     resolve_warehouse_identifier,
 )
+from wbops.schema_drift import get_schema_drift
 from wbops.ingest import load_dataset, read_csv_bundle
 from wbops.providers.wildberries import WildberriesAPIError, WildberriesClient
 from wbops.staging import ALLOWED_SOURCES, get_staging_summary, list_staged_pages, stage_wb_export
@@ -129,6 +130,22 @@ def build_parser() -> argparse.ArgumentParser:
     warehouse_resolve.add_argument("--provider-warehouse-id", required=True)
     warehouse_resolve.add_argument("--account-scope", required=True)
     warehouse_resolve.add_argument("--provider", default="wildberries")
+
+    drift_parser = subparsers.add_parser(
+        "schema-drift", help="Inspect observed raw WB fields against the documented provider contract"
+    )
+    drift_parser.add_argument(
+        "--source", choices=sorted(ALLOWED_SOURCES),
+        help="Inspect only this provider source",
+    )
+    drift_parser.add_argument(
+        "--page-limit", type=int, default=50,
+        help="Maximum recent pages to inspect per source (1-500; default: 50)",
+    )
+    drift_parser.add_argument(
+        "--records-per-page", type=int, default=5000,
+        help="Maximum records sampled per page (1-250000; default: 5000)",
+    )
 
     subparsers.add_parser("status", help="Show dataset, source-staging and identity summary")
     subparsers.add_parser(
@@ -334,6 +351,16 @@ def main() -> None:
     if args.command == "identity":
         try:
             result = _run_identity_command(args, db_path)
+        except ValueError as exc:
+            parser.error(str(exc))
+    elif args.command == "schema-drift":
+        try:
+            result = get_schema_drift(
+                db_path,
+                source=args.source,
+                page_limit=args.page_limit,
+                records_per_page=args.records_per_page,
+            )
         except ValueError as exc:
             parser.error(str(exc))
     elif args.command == "demo":
