@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
 from wbops.db import get_summary, init_db
 from wbops.staging import get_staging_summary
+from wbops.source_status import get_source_status
 
 
 @asynccontextmanager
@@ -56,3 +57,9 @@ def reconciliation() -> dict:
 def source_staging() -> dict:
     """Expose counts and freshness only; raw seller payloads remain local."""
     return get_staging_summary()
+
+
+@app.get("/api/v1/source-status")
+def source_status() -> dict:
+    """Expose canonical origin, raw staging and provider-normalization state."""
+    return get_source_status()
