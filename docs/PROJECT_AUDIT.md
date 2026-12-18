@@ -1,6 +1,6 @@
 # WB Operations Intelligence — project audit
 
-**Audit date:** 2026-12-17
+**Audit date:** 2026-12-18
 
 ## Current shape
 
@@ -12,6 +12,7 @@ A local-first MVP for marketplace operations analytics. It supports normalized C
 - Transactional CSV replacement validates input before replacing accepted data.
 - Reconciliation explicitly distinguishes a verified balance from `not_verifiable` when movement coverage is incomplete.
 - Raw API staging preserves source/request/fetch metadata and deduplicates repeated pages.
+- Regression tests verify that raw staging and malformed API exports leave all canonical business tables and dataset provenance unchanged.
 - `wbops staging` inspects bounded, source-filtered metadata without returning raw page items or payload JSON.
 - SQLite backup/restore uses the online backup API, validates integrity and required tables, preserves raw staging pages, refuses overwrite, and writes to a new path.
 - Dedicated Windows CI exercises the backup/restore tests as well as Linux coverage.
