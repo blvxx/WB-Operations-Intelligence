@@ -7,7 +7,7 @@ import streamlit as st
 
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
-from wbops.staging import get_staging_summary
+from wbops.source_status import get_source_status
 
 st.set_page_config(page_title="WB Operations Intelligence", page_icon="📦", layout="wide")
 init_db()
@@ -16,24 +16,86 @@ st.title("WB Operations Intelligence")
 st.caption("Локальная операционная аналитика · Demo mode / CSV import")
 
 summary = get_summary()
-staging_summary = get_staging_summary()
-if staging_summary["page_count"]:
-    with st.expander("Raw Wildberries API staging · not yet normalized"):
-        s1, s2, s3 = st.columns(3)
-        s1.metric("Staged pages", staging_summary["page_count"])
-        s2.metric("Raw records", staging_summary["record_count"])
-        s3.metric("Last fetched", staging_summary["last_fetched_at"] or "—")
-        if staging_summary["by_source"]:
-            st.dataframe(staging_summary["by_source"], use_container_width=True, hide_index=True)
-        st.caption(
-            "These are preserved provider payloads. They are not yet mapped into "
-            "canonical sales, orders or physical stock facts."
-        )
+source_status = get_source_status()
+canonical = source_status["canonical_dataset"]
+raw_staging = source_status["raw_api_staging"]
+normalization = source_status["normalization"]
 
-if summary["snapshot_date"] is None:
-    st.warning("Данные ещё не загружены. Выполните wbops demo или импортируйте CSV-набор.")
+st.subheader("Состояние источников данных")
+origin_labels = {
+    "synthetic_demo": "Синтетическое демо",
+    "csv_import": "Импортированный CSV",
+    "other_import": "Другой канонический импорт",
+    "missing": "Нет канонических данных",
+}
+canonical_label = (
+    "Набор загружен" if canonical["status"] == "normalized" else "Данные отсутствуют"
+)
+normalization_label = (
+    f"Спецификация v{normalization['contract_version']} · реализация не включена"
+    if normalization["implementation_state"] == "not_implemented"
+    else normalization["implementation_state"]
+)
+source_col, staging_col, normalization_col = st.columns(3)
+source_col.metric("Канонический набор", canonical_label)
+staging_col.metric(
+    "Raw API staging",
+    f"{raw_staging['page_count']} страниц",
+    help="Исходные API-страницы сохранены отдельно и ещё не нормализованы.",
+)
+normalization_col.metric("Нормализация WB", normalization_label)
+st.caption(
+    f"Происхождение: {origin_labels.get(canonical['origin'], canonical['origin'])} · "
+    f"Строк в канонических таблицах: {canonical['row_count']} · "
+    f"Последняя загрузка: {canonical['loaded_at'] or '—'}"
+)
+
+source_rows = [
+    {
+        "Источник": item["label"],
+        "Страниц": item["page_count"],
+        "Raw-записей": item["record_count"],
+        "Последнее получение": item["last_fetched_at"] or "—",
+        "Состояние": (
+            "Сохранено, не нормализовано"
+            if item["status"] == "staged_not_normalized"
+            else "Нет загруженных страниц"
+        ),
+    }
+    for item in raw_staging["sources"]
+]
+with st.expander("Детализация источников и канонических таблиц"):
+    st.dataframe(pd.DataFrame(source_rows), use_container_width=True, hide_index=True)
+    table_labels = {
+        "products": "Товары",
+        "sales": "Продажи и возвраты",
+        "orders": "Заказы",
+        "stock_snapshots": "Снимки остатков",
+        "inventory_movements": "Складские движения",
+    }
+    st.dataframe(
+        pd.DataFrame([
+            {"Каноническая таблица": table_labels[name], "Строк": count}
+            for name, count in canonical["table_counts"].items()
+        ]),
+        use_container_width=True,
+        hide_index=True,
+    )
+    st.caption(
+        "Raw API staging не считается нормализованным набором. "
+        "Контракт v1 описывает правила и блокировки, но автоматический mapper ещё не реализован."
+    )
+
+if canonical["origin"] == "synthetic_demo":
+    st.info("DEMO MODE · Все значения синтетические и не относятся к реальному кабинету продавца.")
+elif canonical["origin"] == "csv_import":
+    st.info("Загружен канонический набор из CSV.")
+elif canonical["origin"] == "missing":
+    st.warning("Канонические данные ещё не загружены. Выполните wbops demo или импортируйте CSV-набор.")
     st.code("wbops demo\nstreamlit run app.py", language="bash")
     st.stop()
+else:
+    st.caption(f"Источник канонического набора: {canonical['source_label'] or 'не указан'}")
 
 source_label = summary["source_label"]
 source_kind = summary["source_kind"]
@@ -43,7 +105,7 @@ else:
     st.caption(f"Источник: {source_label} · Последняя загрузка: {summary['loaded_at'] or 'не указана'}")
 
 st.caption(
-    f"База данных: {DEFAULT_DB_PATH} · Снимок остатков: {summary['snapshot_date']} · "
+    f"База данных: {DEFAULT_DB_PATH} · Снимок остатков: {summary['snapshot_date'] or 'не загружен'} · "
     f"Складов: {summary['warehouse_count']}"
 )
 
