@@ -234,7 +234,7 @@ The next stage is a normalization and staging layer for the raw WB pages: source
 
 ### Raw staging integrity
 
-Staging limits exports to 100 MiB and pages to 250,000 records, rejects non-standard JSON NaN/Infinity and common credential aliases (including API-key and access-token naming variants), and checks the source type before processing. The SHA-256 identity is based on source + request parameters + item records, so fetching the same provider page again at a later time does not create a duplicate. The first stored raw payload and its fetch provenance remain unchanged.
+Staging limits exports to 100 MiB and pages to 250,000 records, rejects non-standard JSON NaN/Infinity and common credential aliases (including API-key and access-token naming variants), and checks the source type before processing. The SHA-256 identity is based on source + request parameters + item records; for Order Feed it also includes response snapshot time and currency, because these define the consistent page walk and monetary context. Fetching the same provider page again at a later time does not create a duplicate. The first stored raw payload and its fetch provenance remain unchanged.
 
 
 ### Verification
