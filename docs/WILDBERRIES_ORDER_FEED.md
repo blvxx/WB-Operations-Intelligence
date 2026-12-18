@@ -21,6 +21,8 @@ The request contains `selectedPeriod.start` and `selectedPeriod.end` as timezone
 
 The first request starts at offset 0 without `snapshotTime`. The response returns `data.snapshotTime`; every subsequent page in that same walk must send exactly that value and increase `offset`. Stop only after an empty `data.orders` array is returned. Start a new walk without a snapshot to retrieve a fresh view. Never auto-retry or parallelize a page walk.
 
+Staging identity includes the response `snapshot_time` and `currency` in addition to the request and item records. This prevents identical first-page rows from different snapshots or monetary contexts from being collapsed into one stored page; fetch time and display notes remain excluded from page identity.
+
 The fetch client verifies:
 - ISO-8601 timestamps contain timezone offsets, with the same explicit offset on the requested period;
 - start is no later than end;
