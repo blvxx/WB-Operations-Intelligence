@@ -113,8 +113,31 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
     canonical_payload = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
+    identity: dict[str, Any] = {"source": source, "request": request, "items": items}
+    if source == "wildberries_analytics_order_feed":
+        snapshot_time = payload.get("snapshot_time")
+        if not isinstance(snapshot_time, str) or not snapshot_time.strip():
+            raise ValueError("Order Feed export is missing snapshot_time")
+        snapshot_time = snapshot_time.strip()
+        try:
+            parsed_snapshot_time = datetime.fromisoformat(
+                snapshot_time.replace("Z", "+00:00")
+            )
+        except ValueError as exc:
+            raise ValueError("snapshot_time must be an ISO-8601 datetime") from exc
+        if parsed_snapshot_time.tzinfo is None or parsed_snapshot_time.utcoffset() is None:
+            raise ValueError("snapshot_time must include a timezone offset")
+
+        currency = payload.get("currency")
+        if not isinstance(currency, str) or not currency.strip():
+            raise ValueError("Order Feed export currency must be a non-empty string")
+        identity["response_metadata"] = {
+            "snapshot_time": snapshot_time,
+            "currency": currency.strip(),
+        }
+
     stable_identity = json.dumps(
-        {"source": source, "request": request, "items": items},
+        identity,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
