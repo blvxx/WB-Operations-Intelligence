@@ -29,6 +29,45 @@ def init_db(db_path: str | Path | None = None) -> None:
                 name TEXT NOT NULL,
                 category TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS product_identifiers (
+                provider TEXT NOT NULL CHECK (length(trim(provider)) > 0),
+                account_scope TEXT NOT NULL CHECK (length(trim(account_scope)) > 0),
+                identifier_type TEXT NOT NULL CHECK (
+                    identifier_type IN ('supplier_article', 'nm_id', 'chrt_id', 'barcode')
+                ),
+                identifier_value TEXT NOT NULL CHECK (length(trim(identifier_value)) > 0),
+                sku TEXT NOT NULL,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                first_seen_source TEXT NOT NULL,
+                last_seen_source TEXT NOT NULL,
+                PRIMARY KEY (provider, account_scope, identifier_type, identifier_value),
+                FOREIGN KEY (sku) REFERENCES products(sku) DEFERRABLE INITIALLY DEFERRED
+            );
+            CREATE INDEX IF NOT EXISTS idx_product_identifiers_sku
+                ON product_identifiers(sku);
+
+            CREATE TABLE IF NOT EXISTS warehouse_identifiers (
+                provider TEXT NOT NULL CHECK (length(trim(provider)) > 0),
+                account_scope TEXT NOT NULL CHECK (length(trim(account_scope)) > 0),
+                warehouse_type TEXT NOT NULL CHECK (warehouse_type IN ('wb', 'seller')),
+                provider_warehouse_id TEXT NOT NULL
+                    CHECK (length(trim(provider_warehouse_id)) > 0),
+                canonical_warehouse TEXT NOT NULL
+                    CHECK (length(trim(canonical_warehouse)) > 0),
+                display_name TEXT,
+                region_name TEXT,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                first_seen_source TEXT NOT NULL,
+                last_seen_source TEXT NOT NULL,
+                PRIMARY KEY (
+                    provider, account_scope, warehouse_type, provider_warehouse_id
+                )
+            );
+            CREATE INDEX IF NOT EXISTS idx_warehouse_identifiers_canonical
+                ON warehouse_identifiers(canonical_warehouse);
+
             CREATE TABLE IF NOT EXISTS sales (
                 record_id TEXT PRIMARY KEY,
                 occurred_at TEXT NOT NULL,
