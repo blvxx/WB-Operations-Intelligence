@@ -1,13 +1,13 @@
 # WB Operations Intelligence — development plan
 
-**Plan date:** 2026-12-17
+**Plan date:** 2026-12-18
 
 ## P0 — make current data state trustworthy
 
 - [ ] Add a clear source-status panel: synthetic, CSV import, raw API staged, normalized or missing.
 - [x] Add a CLI command to inspect staged provider pages by source, request parameters, fetch time and checksum. `wbops staging` is bounded to 1–500 results and omits raw items/payload JSON.
 - [x] Verify staging deduplication for identical pages and safe separation for different parameters/date ranges.
-- [ ] Add failure tests proving malformed CSV/API payloads cannot replace accepted canonical data. CSV validation is transactional; API staging remains a separate raw layer and needs an explicit canonical-state isolation test.
+- [x] Add failure tests proving malformed CSV/API payloads cannot replace accepted canonical data. CSV validation is transactional; regression tests now compare every canonical table and dataset metadata before/after valid raw staging and malformed API input.
 - [x] Add an operator backup/restore drill for SQLite and document the retention boundary. Backup uses SQLite Online Backup API; restore writes only to a new path and validates integrity and required tables.
 - [x] Add Windows coverage for the backup/restore test module.
 
