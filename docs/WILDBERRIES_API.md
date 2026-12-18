@@ -114,3 +114,50 @@ The current raw staging sources have a machine-readable mapping specification: [
 WB has announced `POST /api/analytics/v1/order-feed` as a replacement for the legacy Statistics orders and sales methods. Those methods continue to work, but WB says they will be disabled in the future and will announce the date separately. Evaluate Order Feed before investing in a production synchronizer for the legacy endpoints.
 
 Do not map WB-warehouse `quantity` to physical `stock_snapshots.on_hand`: the official documentation defines it as quantity available for customers to add to their cart. Transit fields remain separate metrics.
+
+
+## Order Feed (preferred replacement for legacy orders and sales)
+
+Wildberries documents `POST /api/analytics/v1/order-feed` as the replacement for the legacy Statistics orders and sales endpoints. It requires an Analytics token. The report covers the last 31 days and selects records by the time of the **current status**, not order creation. Each record is one item in one assembly order.
+
+Fetch a single page:
+
+```bash
+wbops wb-order-feed \
+  --start "2026-12-17T00:00:00+03:00" \
+  --end "2026-12-18T00:00:00+03:00" \
+  --limit 500 \
+  --output data/order-feed-page-1.json
+```
+
+Continue the same page walk by reusing the exact `snapshot_time` returned by the previous page and the returned `next_offset`:
+
+```bash
+wbops wb-order-feed \
+  --start "2026-12-17T00:00:00+03:00" \
+  --end "2026-12-18T00:00:00+03:00" \
+  --limit 500 \
+  --offset 500 \
+  --snapshot-time "2026-12-18T07:00:00Z" \
+  --output data/order-feed-page-2.json
+```
+
+Do not change `snapshot_time` during one page walk. The first request starts at offset 0 without a snapshot; the API returns the snapshot timestamp. Continue increasing the offset until the API returns an empty `orders` array. The CLI fetches exactly one page per invocation and does not retry, auto-paginate or bypass WB rate limits. The method is limited to one request per minute for Personal, Service and Base-with-secret tokens, and one request per three hours for Base tokens.
+
+The client validates timezone-aware `start` / `end` values with the same explicit UTC offset, positive unique filter IDs, documented filter-size limits, page size (1–10,000), and the requirement to provide `--snapshot-time` when `--offset` is greater than zero. Available filters can be repeated: `--nm-id`, `--subject-id`, `--brand-name`, and `--tag-id`.
+
+Preserve each page without normalizing it:
+
+```bash
+wbops stage-wb --input data/order-feed-page-1.json
+wbops staging --source wildberries_analytics_order_feed
+wbops schema-drift --source wildberries_analytics_order_feed
+```
+
+The raw staging export retains `currency` and `snapshot_time` alongside original order records. A successful response must contain `data.currency`, `data.snapshotTime`, and an `orders` array. Unknown response fields remain in the raw payload; schema-drift diagnostics report field names and JSON types only, never order IDs or values.
+
+The documented lifecycle states are `created`, `buyout`, `cancel`, `return`, and `returnDefective`. `cancelType` further describes cancellations. `sellerPrice` is the seller price after seller discount, excluding WB Club and B2B wholesale discounts; its currency is the top-level `data.currency`. `srid` is the order ID and can link records to other WB reports; `nmId` and `chrtId` are distinct listing and size identifiers. Warehouse type is represented by `isMp`; `warehouseName` / `warehouseRegion` are descriptive, not stable warehouse IDs.
+
+These semantics are documented for future mapping, not permission to write canonical `orders` or `sales`. The current canonical model does not yet preserve the complete status timeline, cancellation type, B2B flag, source currency or report snapshot identity. Order Feed pages therefore remain raw-only and the normalization gate stays blocked.
+
+Full field, status and pagination notes: [Order Feed contract](WILDBERRIES_ORDER_FEED.md). Official docs: [WB Order Feed guide](https://dev.wildberries.ru/en/knowledge-base/articles/01a09d9e-4f79-7016-b641-0718252e6572) and [Analytics API specification](https://dev.wildberries.ru/en/docs/openapi/analytics).

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -171,3 +173,148 @@ def test_http_200_json_null_is_not_mistaken_for_an_empty_page():
     with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(WildberriesAPIError, match="must not be null"):
             client.fetch_orders_page("2026-12-17")
+
+
+
+def test_order_feed_page_uses_analytics_endpoint_and_snapshot_pagination():
+    requests = []
+    order = {
+        "srid": "fixture-order",
+        "nmId": 123,
+        "chrtId": 456,
+        "createdAt": "2026-12-17T10:00:00+03:00",
+        "updatedAt": "2026-12-18T09:00:00+03:00",
+        "status": "buyout",
+        "sellerPrice": 1500,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "snapshotTime": "2026-12-18T07:00:00Z",
+                    "currency": "RUB",
+                    "orders": [order],
+                }
+            },
+        )
+
+    with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
+        page = client.fetch_order_feed_page(
+            "2026-12-17T00:00:00+03:00",
+            "2026-12-18T00:00:00+03:00",
+            offset=50,
+            limit=10,
+            snapshot_time="2026-12-18T07:00:00Z",
+            nm_ids=[123],
+            subject_ids=[10],
+            brand_names=["Brand"],
+            tag_ids=[7],
+        )
+
+    assert requests[0].method == "POST"
+    assert requests[0].url.host == "seller-analytics-api.wildberries.ru"
+    assert requests[0].url.path == "/api/analytics/v1/order-feed"
+    assert requests[0].headers["Authorization"] == "test-token"
+    request_body = json.loads(requests[0].read())
+    assert request_body == {
+        "selectedPeriod": {
+            "start": "2026-12-17T00:00:00+03:00",
+            "end": "2026-12-18T00:00:00+03:00",
+        },
+        "nmIds": [123],
+        "subjectIds": [10],
+        "brandNames": ["Brand"],
+        "tagIds": [7],
+        "pagination": {
+            "snapshotTime": "2026-12-18T07:00:00Z",
+            "offset": 50,
+            "limit": 10,
+        },
+    }
+    assert page.items == [order]
+    assert page.snapshot_time == "2026-12-18T07:00:00Z"
+    assert page.currency == "RUB"
+    assert page.next_offset == 51
+
+
+def test_order_feed_first_page_omits_snapshot_and_empty_page_stops_pagination():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.read())
+        assert body["pagination"] == {"offset": 0, "limit": 50}
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "snapshotTime": "2026-12-18T07:00:00Z",
+                    "currency": "RUB",
+                    "orders": [],
+                }
+            },
+        )
+
+    with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
+        page = client.fetch_order_feed_page(
+            "2026-12-17T00:00:00+03:00", "2026-12-18T00:00:00+03:00"
+        )
+
+    assert page.items == []
+    assert page.next_offset is None
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"start": "2026-12-17T00:00:00", "end": "2026-12-18T00:00:00+03:00"},
+        {"start": "2026-12-17T00:00:00+03:00", "end": "2026-12-18T00:00:00"},
+        {"start": "2026-12-18T00:00:00+03:00", "end": "2026-12-17T00:00:00+03:00"},
+        {"start": "2026-12-17T00:00:00+03:00", "end": "2026-12-18T00:00:00+04:00"},
+        {"offset": 1},
+        {"offset": -1},
+        {"limit": 0},
+        {"limit": 10001},
+        {"nm_ids": [1] * 1001},
+        {"subject_ids": [1] * 51},
+        {"tag_ids": [1] * 51},
+        {"brand_names": ["Brand"] * 51},
+        {"brand_names": [""]},
+        {"brand_names": ["Brand", "Brand"]},
+    ],
+)
+def test_order_feed_rejects_invalid_period_pagination_and_filters_before_network(kwargs):
+    arguments = {
+        "start": "2026-12-17T00:00:00+03:00",
+        "end": "2026-12-18T00:00:00+03:00",
+    }
+    arguments.update(kwargs)
+    with WildberriesClient(
+        "test-token",
+        transport=httpx.MockTransport(lambda _: pytest.fail("Network must not be called")),
+    ) as client:
+        with pytest.raises(ValueError):
+            client.fetch_order_feed_page(**arguments)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        {},
+        {"data": []},
+        {"data": {"orders": "bad", "currency": "RUB", "snapshotTime": "2026-12-18T07:00:00Z"}},
+        {"data": {"orders": [1], "currency": "RUB", "snapshotTime": "2026-12-18T07:00:00Z"}},
+        {"data": {"orders": [], "currency": "", "snapshotTime": "2026-12-18T07:00:00Z"}},
+        {"data": {"orders": [], "currency": "RUB", "snapshotTime": "not-a-date"}},
+    ],
+)
+def test_order_feed_rejects_malformed_success_response(payload):
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    with WildberriesClient("test-token", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(WildberriesAPIError):
+            client.fetch_order_feed_page(
+                "2026-12-17T00:00:00+03:00", "2026-12-18T00:00:00+03:00"
+            )

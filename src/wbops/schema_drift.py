@@ -31,6 +31,11 @@ DOCUMENTED_FIELDS: dict[str, frozenset[str]] = {
         "nmId", "chrtId", "warehouseId", "warehouseName", "regionName",
         "quantity",
     }),
+    "wildberries_analytics_order_feed": frozenset({
+        "nmId", "chrtId", "srid", "createdAt", "updatedAt", "status",
+        "cancelType", "warehouseName", "warehouseRegion", "isMp",
+        "destinationCity", "destinationDistrict", "sellerPrice", "isB2b",
+    }),
 }
 
 

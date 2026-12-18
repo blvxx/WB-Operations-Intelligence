@@ -176,6 +176,26 @@ def build_parser() -> argparse.ArgumentParser:
             help="JSON output path; defaults to stdout. Treat order exports as sensitive.",
         )
 
+    order_feed_parser = subparsers.add_parser(
+        "wb-order-feed",
+        help="Fetch one snapshot-consistent page from the current Wildberries Order Feed",
+    )
+    order_feed_parser.add_argument("--start", required=True, help="Period start with timezone offset")
+    order_feed_parser.add_argument("--end", required=True, help="Period end with the same timezone offset")
+    order_feed_parser.add_argument("--offset", type=int, default=0)
+    order_feed_parser.add_argument("--limit", type=int, default=50, help="Page size (1-10000)")
+    order_feed_parser.add_argument(
+        "--snapshot-time",
+        help="Exact snapshotTime returned by the first page; required for offset > 0",
+    )
+    order_feed_parser.add_argument("--nm-id", type=int, action="append", default=None)
+    order_feed_parser.add_argument("--subject-id", type=int, action="append", default=None)
+    order_feed_parser.add_argument("--brand-name", action="append", default=None)
+    order_feed_parser.add_argument("--tag-id", type=int, action="append", default=None)
+    order_feed_parser.add_argument(
+        "--output", default="-", help="Sensitive raw JSON output path; defaults to stdout"
+    )
+
     for name, description in (
         ("wb-stocks", "Fetch one page of current inventory at WB warehouses"),
         ("seller-stocks", "Fetch one page of current inventory at seller warehouses"),
@@ -221,6 +241,32 @@ def _fetch_wildberries(args: argparse.Namespace) -> None:
                 "next_date_from": page.next_date_from,
                 "items": page.items,
                 "note": "Preliminary operational data; use itemized realization reports for finance.",
+            }
+        elif args.command == "wb-order-feed":
+            page = client.fetch_order_feed_page(
+                args.start,
+                args.end,
+                offset=args.offset,
+                limit=args.limit,
+                snapshot_time=args.snapshot_time,
+                nm_ids=args.nm_id,
+                subject_ids=args.subject_id,
+                brand_names=args.brand_name,
+                tag_ids=args.tag_id,
+            )
+            result = {
+                "source": "wildberries_analytics_order_feed",
+                "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "request": page.request,
+                "row_count": len(page.items),
+                "snapshot_time": page.snapshot_time,
+                "currency": page.currency,
+                "next_offset": page.next_offset,
+                "items": page.items,
+                "note": (
+                    "Order Feed raw status records. Continue with the same snapshot_time "
+                    "until an empty orders page is returned; rows are not normalized."
+                ),
             }
         else:
             is_seller = args.command == "seller-stocks"
@@ -307,7 +353,7 @@ def _run_identity_command(args: argparse.Namespace, db_path: Path) -> dict[str, 
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
-    if args.command in {"wb-orders", "wb-sales", "wb-stocks", "seller-stocks"}:
+    if args.command in {"wb-orders", "wb-sales", "wb-order-feed", "wb-stocks", "seller-stocks"}:
         try:
             _fetch_wildberries(args)
         except (ValueError, WildberriesAPIError) as exc:

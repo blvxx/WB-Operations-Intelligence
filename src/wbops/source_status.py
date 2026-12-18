@@ -21,6 +21,7 @@ SOURCE_LABELS = {
     "wildberries_statistics_sales": "WB Statistics · sales and returns (legacy)",
     "wildberries_analytics_wb_warehouses": "WB Analytics · WB warehouses",
     "wildberries_analytics_seller_warehouses": "WB Analytics · seller warehouses",
+    "wildberries_analytics_order_feed": "WB Analytics · Order Feed",
 }
 
 

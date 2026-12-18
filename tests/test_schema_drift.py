@@ -100,7 +100,7 @@ def test_schema_drift_reports_all_provider_sources_without_staged_data(tmp_path)
     result = get_schema_drift(tmp_path / "empty.db")
 
     assert result["source_filter"] is None
-    assert len(result["sources"]) == 4
+    assert len(result["sources"]) == 5
     assert {row["status"] for row in result["sources"]} == {"no_data"}
     assert all(row["sampling_complete"] is False for row in result["sources"])
 
@@ -150,3 +150,42 @@ def test_schema_drift_cli_emits_only_diagnostic_metadata(tmp_path, monkeypatch, 
     assert result["sources"][0]["unknown_fields"] == ["newField"]
     assert "must-not-be-printed" not in output
     assert "secret-value" not in output
+
+
+
+def test_order_feed_schema_drift_reports_documented_fields_without_values(tmp_path):
+    export = tmp_path / "order-feed.json"
+    database = tmp_path / "wbops.db"
+    private_srid = "private-order-feed-srid"
+    _stage(
+        export,
+        database,
+        source="wildberries_analytics_order_feed",
+        items=[
+            {
+                "srid": private_srid,
+                "nmId": 123,
+                "chrtId": 456,
+                "createdAt": "2026-12-17T10:00:00+03:00",
+                "updatedAt": "2026-12-18T09:00:00+03:00",
+                "status": "buyout",
+                "cancelType": None,
+                "warehouseName": "Warehouse",
+                "warehouseRegion": "Region",
+                "isMp": False,
+                "destinationCity": "City",
+                "destinationDistrict": "District",
+                "sellerPrice": 1500,
+                "isB2b": False,
+            }
+        ],
+    )
+
+    result = get_schema_drift(database, source="wildberries_analytics_order_feed")
+    report = result["sources"][0]
+
+    assert report["status"] == "no_unrecognized_fields"
+    assert report["unknown_fields"] == []
+    assert report["fields"]["status"]["records_with_field"] == 1
+    assert report["sampling_complete"] is True
+    assert private_srid not in json.dumps(result)

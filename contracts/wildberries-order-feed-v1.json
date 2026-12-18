@@ -1,0 +1,60 @@
+{
+  "contract_id": "wb-operations-intelligence.wildberries-order-feed",
+  "version": "1.0.0",
+  "reviewed_on": "2026-12-18",
+  "lifecycle_state": "raw_staging_supported_normalization_blocked",
+  "method": "POST",
+  "endpoint": "https://seller-analytics-api.wildberries.ru/api/analytics/v1/order-feed",
+  "token_category": "Analytics",
+  "maximum_period_days": 31,
+  "maximum_page_size": 10000,
+  "pagination": {
+    "first_page": "offset=0 without snapshotTime",
+    "subsequent_pages": "reuse exact data.snapshotTime and increase offset",
+    "completion": "stop only when data.orders is empty",
+    "auto_pagination": false,
+    "parallel_page_walks": false
+  },
+  "response_envelope": {
+    "required": [
+      "data.orders",
+      "data.currency",
+      "data.snapshotTime"
+    ],
+    "record_grain": "one item in one assembly order",
+    "selection_time": "current-status timestamp, not createdAt"
+  },
+  "statuses": [
+    "created",
+    "buyout",
+    "cancel",
+    "return",
+    "returnDefective"
+  ],
+  "field_rules": {
+    "srid": "provider_order_identity",
+    "nmId": "external_product_identifier",
+    "chrtId": "external_size_identifier",
+    "createdAt": "source_order_timestamp",
+    "updatedAt": "current_status_timestamp",
+    "status": "preserve_full_provider_enum",
+    "cancelType": "preserve_cancellation_reason",
+    "warehouseName": "display_only_not_identity",
+    "warehouseRegion": "display_region_only",
+    "isMp": "warehouse_type_hint",
+    "destinationCity": "delivery_destination",
+    "destinationDistrict": "delivery_region",
+    "sellerPrice": "provider_price_only_not_final_settlement_amount",
+    "isB2b": "preserve_business_order_flag",
+    "currency": "required_response_level_money_provenance",
+    "snapshotTime": "required_page_walk_snapshot"
+  },
+  "normalization_gate": "blocked",
+  "blocking_reasons": [
+    "Canonical orders does not preserve the complete provider status lifecycle or status history.",
+    "Order Feed lifecycle states must not be duplicated into the separate canonical sales ledger without an explicit event model.",
+    "sellerPrice is not a final settlement amount and must retain response currency provenance.",
+    "warehouseName and isMp do not provide a stable provider warehouse ID.",
+    "All provider identifiers must be resolved inside an account-scoped identity namespace."
+  ]
+}

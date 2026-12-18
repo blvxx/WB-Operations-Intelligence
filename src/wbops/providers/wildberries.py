@@ -19,6 +19,9 @@ ANALYTICS_API = "https://seller-analytics-api.wildberries.ru"
 MAX_MAIN_REPORT_ROWS = 80_000
 MAX_STOCK_ROWS = 250_000
 MAX_NM_IDS = 1_000
+MAX_ORDER_FEED_LIMIT = 10_000
+MAX_ORDER_FEED_FILTER_IDS = 50
+MAX_ORDER_FEED_BRANDS = 50
 
 
 class WildberriesAPIError(RuntimeError):
@@ -44,6 +47,17 @@ class OffsetPage:
 
     items: list[dict[str, Any]]
     next_offset: int | None
+
+
+@dataclass(frozen=True)
+class OrderFeedPage:
+    """One snapshot-consistent Order Feed page."""
+
+    items: list[dict[str, Any]]
+    snapshot_time: str
+    currency: str
+    next_offset: int | None
+    request: dict[str, Any]
 
 
 class WildberriesClient:
@@ -149,18 +163,54 @@ class WildberriesClient:
         return value
 
     @staticmethod
-    def _validate_id_filter(values: list[int] | None, label: str) -> list[int]:
+    def _validate_id_filter(
+        values: list[int] | None, label: str, *, maximum: int = MAX_NM_IDS
+    ) -> list[int]:
         if values is None:
             return []
         if not isinstance(values, list):
             raise ValueError(f"{label} must be a list of positive integers")
-        if len(values) > MAX_NM_IDS:
-            raise ValueError(f"{label} cannot contain more than {MAX_NM_IDS} values")
+        if len(values) > maximum:
+            raise ValueError(f"{label} cannot contain more than {maximum} values")
         if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in values):
             raise ValueError(f"{label} must contain only positive integers")
         if len(values) != len(set(values)):
             raise ValueError(f"{label} must not contain duplicate values")
         return values
+
+    @staticmethod
+    def _validate_text_filter(
+        values: list[str] | None, label: str, *, maximum: int
+    ) -> list[str]:
+        if values is None:
+            return []
+        if not isinstance(values, list):
+            raise ValueError(f"{label} must be a list of non-empty strings")
+        if len(values) > maximum:
+            raise ValueError(f"{label} cannot contain more than {maximum} values")
+        normalized: list[str] = []
+        for value in values:
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{label} must contain only non-empty strings")
+            normalized.append(value.strip())
+        if len(normalized) != len(set(normalized)):
+            raise ValueError(f"{label} must not contain duplicate values")
+        return normalized
+
+    @staticmethod
+    def _validate_offset_datetime(value: str, label: str) -> tuple[str, datetime]:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{label} must be an ISO-8601 datetime with timezone offset")
+        normalized = value.strip()
+        try:
+            parsed = datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(
+                f"{label} must be an ISO-8601 datetime with timezone offset"
+            ) from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(f"{label} must include a timezone offset")
+        return normalized, parsed
 
     @staticmethod
     def _main_report_page(payload: Any, endpoint: str) -> list[dict[str, Any]]:
@@ -215,6 +265,101 @@ class WildberriesClient:
                     200, endpoint, "page reached row limit but lastChangeDate is missing"
                 )
         return CursorPage(items=items, next_date_from=cursor)
+
+    def fetch_order_feed_page(
+        self,
+        start: str,
+        end: str,
+        *,
+        offset: int = 0,
+        limit: int = 50,
+        snapshot_time: str | None = None,
+        nm_ids: list[int] | None = None,
+        subject_ids: list[int] | None = None,
+        brand_names: list[str] | None = None,
+        tag_ids: list[int] | None = None,
+    ) -> OrderFeedPage:
+        """Fetch one Order Feed page; callers must reuse snapshot_time across a page walk.
+
+        Wildberries selects rows by current-status time and exposes a 31-day window.
+        The method intentionally does not auto-paginate or retry rate-limited requests.
+        """
+        start_value, start_dt = self._validate_offset_datetime(start, "start")
+        end_value, end_dt = self._validate_offset_datetime(end, "end")
+        if start_dt.utcoffset() != end_dt.utcoffset():
+            raise ValueError("start and end must use the same timezone offset")
+        if start_dt > end_dt:
+            raise ValueError("start must be earlier than or equal to end")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= MAX_ORDER_FEED_LIMIT
+        ):
+            raise ValueError(
+                f"limit must be an integer between 1 and {MAX_ORDER_FEED_LIMIT}"
+            )
+        if offset > 0 and snapshot_time is None:
+            raise ValueError("snapshot_time is required when offset is greater than zero")
+
+        pagination: dict[str, Any] = {"offset": offset, "limit": limit}
+        if snapshot_time is not None:
+            normalized_snapshot, _ = self._validate_offset_datetime(
+                snapshot_time, "snapshot_time"
+            )
+            pagination["snapshotTime"] = normalized_snapshot
+
+        request_body: dict[str, Any] = {
+            "selectedPeriod": {"start": start_value, "end": end_value},
+            "nmIds": self._validate_id_filter(nm_ids, "nm_ids"),
+            "subjectIds": self._validate_id_filter(
+                subject_ids, "subject_ids", maximum=MAX_ORDER_FEED_FILTER_IDS
+            ),
+            "brandNames": self._validate_text_filter(
+                brand_names, "brand_names", maximum=MAX_ORDER_FEED_BRANDS
+            ),
+            "tagIds": self._validate_id_filter(
+                tag_ids, "tag_ids", maximum=MAX_ORDER_FEED_FILTER_IDS
+            ),
+            "pagination": pagination,
+        }
+
+        endpoint = "/api/analytics/v1/order-feed"
+        payload = self._request_json(
+            "POST", ANALYTICS_API, endpoint, json_body=request_body
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+            raise WildberriesAPIError(200, endpoint, "response data must be an object")
+
+        data = payload["data"]
+        items = data.get("orders")
+        if not isinstance(items, list) or any(not isinstance(row, dict) for row in items):
+            raise WildberriesAPIError(200, endpoint, "data.orders must be an array of objects")
+        if len(items) > limit:
+            raise WildberriesAPIError(200, endpoint, "data.orders exceeds the requested page limit")
+
+        currency = data.get("currency")
+        if not isinstance(currency, str) or not currency.strip():
+            raise WildberriesAPIError(200, endpoint, "data.currency must be a non-empty string")
+        raw_snapshot = data.get("snapshotTime")
+        try:
+            normalized_snapshot, _ = self._validate_offset_datetime(
+                raw_snapshot, "data.snapshotTime"
+            )
+        except ValueError as exc:
+            raise WildberriesAPIError(
+                200, endpoint, "data.snapshotTime must be an ISO-8601 datetime with timezone"
+            ) from exc
+
+        next_offset = offset + len(items) if items else None
+        return OrderFeedPage(
+            items=items,
+            snapshot_time=normalized_snapshot,
+            currency=currency.strip(),
+            next_offset=next_offset,
+            request=request_body,
+        )
 
     def _fetch_stock_page(
         self,

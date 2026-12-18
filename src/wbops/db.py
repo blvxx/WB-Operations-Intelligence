@@ -117,7 +117,8 @@ def init_db(db_path: str | Path | None = None) -> None:
                         'wildberries_statistics_orders',
                         'wildberries_statistics_sales',
                         'wildberries_analytics_wb_warehouses',
-                        'wildberries_analytics_seller_warehouses'
+                        'wildberries_analytics_seller_warehouses',
+                        'wildberries_analytics_order_feed'
                     )
                 ),
                 fetched_at TEXT NOT NULL,
@@ -136,6 +137,55 @@ def init_db(db_path: str | Path | None = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_movements_date ON inventory_movements(occurred_at);
             """
         )
+
+        # Rebuild only the raw staging table when upgrading an existing four-source database.
+        # All existing pages, checksums and timestamps are copied unchanged.
+        staging_schema = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'api_staging_pages'"
+        ).fetchone()
+        if staging_schema and "wildberries_analytics_order_feed" not in staging_schema["sql"]:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """
+                CREATE TABLE api_staging_pages_next (
+                    page_sha256 TEXT PRIMARY KEY CHECK (length(page_sha256) = 64),
+                    source TEXT NOT NULL CHECK (
+                        source IN (
+                            'wildberries_statistics_orders',
+                            'wildberries_statistics_sales',
+                            'wildberries_analytics_wb_warehouses',
+                            'wildberries_analytics_seller_warehouses',
+                            'wildberries_analytics_order_feed'
+                        )
+                    ),
+                    fetched_at TEXT NOT NULL,
+                    imported_at TEXT NOT NULL,
+                    row_count INTEGER NOT NULL CHECK (row_count >= 0),
+                    request_json TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO api_staging_pages_next
+                    (page_sha256, source, fetched_at, imported_at, row_count,
+                     request_json, payload_json)
+                SELECT page_sha256, source, fetched_at, imported_at, row_count,
+                       request_json, payload_json
+                FROM api_staging_pages
+                """
+            )
+            connection.execute("DROP TABLE api_staging_pages")
+            connection.execute(
+                "ALTER TABLE api_staging_pages_next RENAME TO api_staging_pages"
+            )
+            connection.execute(
+                "CREATE INDEX idx_api_staging_fetched ON api_staging_pages(fetched_at)"
+            )
+            connection.execute(
+                "CREATE INDEX idx_api_staging_source ON api_staging_pages(source, fetched_at)"
+            )
 
 
 def get_meta(db_path: str | Path | None = None) -> dict[str, str]:

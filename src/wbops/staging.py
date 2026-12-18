@@ -15,6 +15,7 @@ ALLOWED_SOURCES = {
     "wildberries_statistics_sales",
     "wildberries_analytics_wb_warehouses",
     "wildberries_analytics_seller_warehouses",
+    "wildberries_analytics_order_feed",
 }
 MAX_EXPORT_BYTES = 100 * 1024 * 1024
 MAX_EXPORT_ROWS = 250_000

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 
-from wbops.db import connect
+from wbops.db import connect, init_db
 from wbops.staging import get_staging_summary, list_staged_pages, stage_wb_export
 
 
@@ -353,3 +354,81 @@ def test_malformed_raw_api_export_cannot_mutate_accepted_canonical_dataset(
             "SELECT COUNT(*) AS total FROM api_staging_pages"
         ).fetchone()["total"]
     assert staged_count == 0
+
+
+
+def test_legacy_staging_schema_migrates_and_preserves_existing_pages(tmp_path):
+    database = tmp_path / "legacy.db"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            CREATE TABLE api_staging_pages (
+                page_sha256 TEXT PRIMARY KEY CHECK (length(page_sha256) = 64),
+                source TEXT NOT NULL CHECK (
+                    source IN (
+                        'wildberries_statistics_orders',
+                        'wildberries_statistics_sales',
+                        'wildberries_analytics_wb_warehouses',
+                        'wildberries_analytics_seller_warehouses'
+                    )
+                ),
+                fetched_at TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                row_count INTEGER NOT NULL CHECK (row_count >= 0),
+                request_json TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO api_staging_pages
+                (page_sha256, source, fetched_at, imported_at, row_count, request_json, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "a" * 64,
+                "wildberries_statistics_sales",
+                "2026-12-17T10:00:00+00:00",
+                "2026-12-17T10:01:00+00:00",
+                1,
+                '{"dateFrom":"2026-12-17"}',
+                '{"items":[{"saleID":"legacy-row"}]}',
+            ),
+        )
+
+    init_db(database)
+    with connect(database) as connection:
+        schema = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='api_staging_pages'"
+        ).fetchone()["sql"]
+        preserved = connection.execute(
+            "SELECT page_sha256, source, payload_json FROM api_staging_pages"
+        ).fetchone()
+
+    assert "wildberries_analytics_order_feed" in schema
+    assert preserved["page_sha256"] == "a" * 64
+    assert preserved["source"] == "wildberries_statistics_sales"
+    assert json.loads(preserved["payload_json"])["items"][0]["saleID"] == "legacy-row"
+
+    export = tmp_path / "order-feed.json"
+    write_export(
+        export,
+        export_payload(
+            source="wildberries_analytics_order_feed",
+            request={
+                "selectedPeriod": {
+                    "start": "2026-12-17T00:00:00+03:00",
+                    "end": "2026-12-18T00:00:00+03:00",
+                },
+                "pagination": {"offset": 0, "limit": 50},
+            },
+            items=[{"srid": "new-order", "status": "created"}],
+            row_count=1,
+            currency="RUB",
+            snapshot_time="2026-12-18T07:00:00Z",
+        ),
+    )
+    result = stage_wb_export(export, database)
+    assert result["status"] == "staged"
+    assert get_staging_summary(database)["page_count"] == 2
