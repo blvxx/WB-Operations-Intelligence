@@ -222,6 +222,9 @@ def load_dataset(
                VALUES (:movement_id, :occurred_at, :sku, :warehouse, :movement_type, :quantity)""",
             data["inventory_movements"],
         )
+        connection.execute(
+            "DELETE FROM product_identifiers WHERE sku NOT IN (SELECT sku FROM products)"
+        )
         connection.executemany(
             "INSERT INTO dataset_meta (key, value) VALUES (?, ?)",
             list(values.items()),

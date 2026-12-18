@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from wbops.db import connect, get_meta, init_db
+from wbops.identity import get_identity_summary
 from wbops.staging import ALLOWED_SOURCES, get_staging_summary
 
 CANONICAL_TABLES = (
@@ -91,8 +92,10 @@ def get_source_status(db_path: str | Path | None = None) -> dict[str, Any]:
             "last_fetched_at": staging["last_fetched_at"],
             "sources": sources,
         },
+        "identity_registry": get_identity_summary(db_path),
         "normalization": {
             "contract_version": "1.0.0",
+            "canonical_model_version": "2",
             "contract_state": "documented",
             "implementation_state": "not_implemented",
             "normalized_provider_rows": 0,
