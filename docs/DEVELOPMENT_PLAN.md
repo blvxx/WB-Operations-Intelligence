@@ -16,7 +16,7 @@
 - [x] Define a machine-readable v1.0.0 mapping contract for orders, sales/returns and both stock exports. It is specification-only; all automatic normalization gates remain blocked until the listed identity, status, currency and inventory metric semantics are resolved.
 - [x] Add account-scoped product and warehouse crosswalk tables, conflict-safe registration/lookup helpers, first/last-seen provenance and regression tests. This is canonical model v2; source normalization remains blocked until mappings are populated and semantics are verified.
 - [ ] Preserve raw page bytes/hash alongside normalized records for traceability.
-- [ ] Add schema-drift handling for missing, added and changed provider fields.
+- [x] Add bounded, report-only schema diagnostics for unknown fields, unobserved documented fields and non-null JSON type variations. Incomplete samples are marked; absence is not treated as a required-field error.
 - [ ] Normalize only after mapping rules and timestamp/quantity semantics are documented.
 - [ ] Reconcile normalized totals against the raw-page source manifest.
 

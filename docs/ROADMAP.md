@@ -22,6 +22,7 @@
 - [x] Add a source-status panel and read-only API endpoint separating synthetic/CSV canonical data from raw API staging
 - [x] Define a machine-readable Wildberries normalization contract v1.0.0; runtime mapping intentionally remains blocked
 - [x] Add account-scoped product and warehouse identifier crosswalks, with safe CLI registration / lookup and conflict detection
+- [x] Add bounded schema-drift diagnostics for staged provider fields, JSON types and scan completeness
 - [ ] Normalize raw provider pages into source-specific staging tables
 - [ ] Persist source IDs, report IDs, source timestamps, report windows and durable cursors
 - [ ] Orchestrate pagination, token-specific rate limits, retries and idempotent imports
