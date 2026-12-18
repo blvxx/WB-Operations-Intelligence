@@ -54,8 +54,12 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
         "raw_api_staging": {"status": "staged_not_normalized", "page_count": 2},
         "normalization": {"contract_version": "1.0.0", "implementation_state": "not_implemented"},
     })
+    monkeypatch.setattr(api, "get_schema_drift", lambda **kwargs: {
+        "source_filter": kwargs.get("source"),
+        "sources": [{"source": "wildberries_statistics_sales", "status": "review_required"}],
+    })
 
-    health, summary, daily, risks, reconciliation, staging, source_status = _run_requests(
+    health, summary, daily, risks, reconciliation, staging, source_status, source_schema = _run_requests(
         api.app,
         [
             ("GET", "/health"),
@@ -65,6 +69,7 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
             ("GET", "/api/v1/reconciliation"),
             ("GET", "/api/v1/source-staging"),
             ("GET", "/api/v1/source-status"),
+            ("GET", "/api/v1/source-schema?source=wildberries_statistics_sales"),
         ],
     )
 
@@ -89,19 +94,23 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
     assert source_status.status_code == 200
     assert source_status.json()["canonical_dataset"]["origin"] == "synthetic_demo"
     assert source_status.json()["normalization"]["contract_version"] == "1.0.0"
+    assert source_schema.status_code == 200
+    assert source_schema.json()["sources"][0]["status"] == "review_required"
 
 
 def test_analytics_api_is_read_only(monkeypatch):
     monkeypatch.setattr(api, "init_db", lambda: None)
     monkeypatch.setattr(api, "get_staging_summary", lambda: {})
-    summary, staging_write, source_status_write = _run_requests(
+    summary, staging_write, source_status_write, schema_write = _run_requests(
         api.app,
         [
             ("POST", "/api/v1/summary"),
             ("POST", "/api/v1/source-staging"),
             ("POST", "/api/v1/source-status"),
+            ("POST", "/api/v1/source-schema"),
         ],
     )
     assert summary.status_code == 405
     assert staging_write.status_code == 405
     assert source_status_write.status_code == 405
+    assert schema_write.status_code == 405
