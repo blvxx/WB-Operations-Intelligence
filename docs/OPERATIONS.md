@@ -25,7 +25,7 @@ Compare the restored dataset summary and source-staging counts with the expected
 
 ## What is included
 
-The snapshot includes canonical products, sales, orders, stock snapshots, inventory movements, dataset metadata and any raw API staging pages present in the database. The raw staging payload is intentionally retained to support provenance and reprocessing.
+The snapshot includes canonical products, sales, orders, stock snapshots, inventory movements, dataset metadata, account-scoped product and warehouse identifier crosswalks, and any raw API staging pages present in the database. Raw staging payloads and identity mappings are intentionally retained to support provenance and safe reprocessing.
 
 ## Limits
 
