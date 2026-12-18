@@ -28,6 +28,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
 - `wbops staging` lists staged-page metadata by source (request parameters, fetch/import times, row count and SHA-256) without printing raw order, sales or stock records.
 - The dashboard and `GET /api/v1/source-status` distinguish synthetic data, CSV imports, raw API staging, normalized canonical tables and missing data.
+- Account-scoped product / warehouse identifier registries preserve provider IDs without conflating seller articles, NM IDs, size IDs, barcodes or warehouse display names.
 - Regression tests prove that raw API staging and malformed exports cannot mutate accepted canonical tables or dataset provenance.
 - Docker Compose, a pytest regression suite and GitHub Actions CI on Python 3.11 / 3.12.
 
@@ -133,6 +134,18 @@ Both containers use the same local `./data` volume. The API is read-only in this
 A first read-only adapter is now included. It reads `WB_API_TOKEN` from the local environment and can fetch one page of Statistics orders, Statistics sales/returns, current WB-warehouse stock, or current seller-warehouse stock. Raw pages can be printed or exported locally as JSON.
 
 See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does not normalize pages into the canonical analytics tables. To preserve an exported page for investigation, run `wbops stage-wb --input data/wb-sales.json`; repeated imports are deduplicated by checksum. `wbops status` and `GET /api/v1/source-staging` expose aggregate staging counts only; `GET /api/v1/source-status` reports canonical origin and whether provider pages remain raw or have been normalized. The staging layer is covered by dedicated validation and idempotency tests. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
+
+## External identifier registry
+
+Canonical model v2 adds account-scoped product and warehouse crosswalks. Product IDs
+(`supplierArticle`, `nmId`, `chrtId`, barcode) are stored as distinct namespaces;
+warehouse IDs are scoped by WB vs seller warehouse type. Existing identifiers cannot
+silently be reassigned to another SKU or canonical warehouse. Barcode strings retain
+leading zeroes, and re-imports keep mappings for SKUs that remain in the dataset.
+
+The registry is a prerequisite for normalization, not a normalizer. Raw provider pages
+remain staged separately, and no WB API rows are promoted into canonical sales, orders
+or stock facts yet.
 
 ## API
 
