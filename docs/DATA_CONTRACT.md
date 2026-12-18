@@ -81,7 +81,7 @@ Example:
 
 Wildberries API JSON exports can be preserved separately in the local `api_staging_pages` table. This is a raw staging layer only: it does not convert provider values into the canonical tables. The API response's `quantity`, status, identifiers and money fields must be interpreted using the exact endpoint contract and token category before normalization. The staging SHA-256 identifies the stable page identity (source + request parameters + item records), excluding fetch time and display notes so a later retrieval of the same page remains idempotent. The original raw payload, UTC-normalized `fetched_at` and request metadata preserve provenance.
 
-Staged pages are deduplicated by checksum and remain separate from the normalized sales, orders, stock snapshots and inventory movements. Staging metadata is exposed through `GET /api/v1/source-staging`; raw payloads are not exposed through the API.
+Staged pages are deduplicated by checksum and remain separate from the normalized sales, orders, stock snapshots and inventory movements. Regression tests snapshot every canonical table and dataset metadata before and after staging, and verify that malformed API exports cannot change the accepted dataset. Staging metadata is exposed through `GET /api/v1/source-staging`; raw payloads are not exposed through the API.
 
 ## Important boundaries
 
