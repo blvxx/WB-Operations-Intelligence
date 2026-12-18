@@ -85,7 +85,7 @@ Staged pages are deduplicated by checksum and remain separate from the normalize
 
 ## Important boundaries
 
-The normalized contract is an internal canonical format. It is not a claim that Wildberries exports use these exact headers or semantics. A future WB provider adapter must map official response fields to this contract and preserve source identifiers, source timestamps, currency, report periods and ingestion metadata.
+The normalized contract is an internal canonical format. It is not a claim that Wildberries exports use these exact headers or semantics. The versioned provider mapping boundary is documented separately in [Wildberries normalization contract v1.0.0](WILDBERRIES_NORMALIZATION_V1.md). It identifies candidate fields and blocked mappings; it does not enable ingestion. A future WB provider adapter must map official response fields to this contract and preserve source identifiers, source timestamps, currency, report periods and ingestion metadata.
 
 
 The raw staging boundary rejects common credential-field aliases, non-standard JSON NaN/Infinity values, files larger than 100 MiB and pages larger than 250,000 records. It does not expose raw payloads through the HTTP API.
