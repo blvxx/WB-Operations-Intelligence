@@ -18,6 +18,11 @@ def _stage(path, database, *, items, source="wildberries_statistics_sales"):
         "row_count": len(items),
         "items": items,
     }
+    if source == "wildberries_analytics_order_feed":
+        payload.update(
+            snapshot_time="2026-12-18T07:00:00Z",
+            currency="RUB",
+        )
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     return stage_wb_export(path, database)
 
