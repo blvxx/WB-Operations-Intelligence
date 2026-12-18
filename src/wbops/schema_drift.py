@@ -156,7 +156,8 @@ def get_schema_drift(
                 }
 
             sampling_complete = (
-                len(rows) == total_pages
+                total_pages > 0
+                and len(rows) == total_pages
                 and sampled_records == records_in_scanned_pages
                 and invalid_pages == 0
             )
