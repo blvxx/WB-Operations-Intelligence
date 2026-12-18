@@ -14,6 +14,13 @@ from wbops.backup import backup_database, restore_database
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.demo import load_demo
 from wbops.ingest import load_dataset, read_csv_bundle
+from wbops.identity import (
+    get_identity_summary,
+    register_product_identifier,
+    register_warehouse_identifier,
+    resolve_product_identifier,
+    resolve_warehouse_identifier,
+)
 from wbops.providers.wildberries import WildberriesAPIError, WildberriesClient
 from wbops.staging import ALLOWED_SOURCES, get_staging_summary, list_staged_pages, stage_wb_export
 
@@ -67,7 +74,63 @@ def build_parser() -> argparse.ArgumentParser:
         default=100,
         help="Maximum number of pages to show (1-500; default: 100)",
     )
-    subparsers.add_parser("status", help="Show dataset and source-staging summary")
+    identity_parser = subparsers.add_parser(
+        "identity", help="Register, resolve and inspect external identifier crosswalks"
+    )
+    identity_subparsers = identity_parser.add_subparsers(
+        dest="identity_action", required=True
+    )
+    identity_subparsers.add_parser("status", help="Show identifier registry counts")
+
+    product_add = identity_subparsers.add_parser(
+        "product-add", help="Map a seller article, WB ID, size ID or barcode to a SKU"
+    )
+    product_add.add_argument(
+        "--identifier-type",
+        choices=("supplier_article", "nm_id", "chrt_id", "barcode"),
+        required=True,
+    )
+    product_add.add_argument("--identifier-value", required=True)
+    product_add.add_argument("--sku", required=True)
+    product_add.add_argument("--account-scope", required=True)
+    product_add.add_argument("--source", required=True)
+    product_add.add_argument("--provider", default="wildberries")
+    product_add.add_argument("--observed-at")
+
+    product_resolve = identity_subparsers.add_parser(
+        "product-resolve", help="Resolve an external product ID to a canonical SKU"
+    )
+    product_resolve.add_argument(
+        "--identifier-type",
+        choices=("supplier_article", "nm_id", "chrt_id", "barcode"),
+        required=True,
+    )
+    product_resolve.add_argument("--identifier-value", required=True)
+    product_resolve.add_argument("--account-scope", required=True)
+    product_resolve.add_argument("--provider", default="wildberries")
+
+    warehouse_add = identity_subparsers.add_parser(
+        "warehouse-add", help="Map a stable provider warehouse ID to a canonical warehouse"
+    )
+    warehouse_add.add_argument("--warehouse-type", choices=("wb", "seller"), required=True)
+    warehouse_add.add_argument("--provider-warehouse-id", required=True)
+    warehouse_add.add_argument("--canonical-warehouse", required=True)
+    warehouse_add.add_argument("--account-scope", required=True)
+    warehouse_add.add_argument("--source", required=True)
+    warehouse_add.add_argument("--provider", default="wildberries")
+    warehouse_add.add_argument("--display-name")
+    warehouse_add.add_argument("--region-name")
+    warehouse_add.add_argument("--observed-at")
+
+    warehouse_resolve = identity_subparsers.add_parser(
+        "warehouse-resolve", help="Resolve a provider warehouse ID to a canonical warehouse"
+    )
+    warehouse_resolve.add_argument("--warehouse-type", choices=("wb", "seller"), required=True)
+    warehouse_resolve.add_argument("--provider-warehouse-id", required=True)
+    warehouse_resolve.add_argument("--account-scope", required=True)
+    warehouse_resolve.add_argument("--provider", default="wildberries")
+
+    subparsers.add_parser("status", help="Show dataset, source-staging and identity summary")
     subparsers.add_parser(
         "reconcile", help="Reconcile opening stock, movements and closing stock"
     )
@@ -176,6 +239,54 @@ def _fetch_wildberries(args: argparse.Namespace) -> None:
     _write_json(result, args.output)
 
 
+def _run_identity_command(args: argparse.Namespace, db_path: Path) -> dict[str, Any]:
+    if args.identity_action == "status":
+        return get_identity_summary(db_path)
+    if args.identity_action == "product-add":
+        return register_product_identifier(
+            args.identifier_type,
+            args.identifier_value,
+            args.sku,
+            account_scope=args.account_scope,
+            source=args.source,
+            provider=args.provider,
+            observed_at=args.observed_at,
+            db_path=db_path,
+        )
+    if args.identity_action == "product-resolve":
+        sku = resolve_product_identifier(
+            args.identifier_type,
+            args.identifier_value,
+            account_scope=args.account_scope,
+            provider=args.provider,
+            db_path=db_path,
+        )
+        return {"resolved": sku is not None, "sku": sku}
+    if args.identity_action == "warehouse-add":
+        return register_warehouse_identifier(
+            args.warehouse_type,
+            args.provider_warehouse_id,
+            args.canonical_warehouse,
+            account_scope=args.account_scope,
+            source=args.source,
+            provider=args.provider,
+            display_name=args.display_name,
+            region_name=args.region_name,
+            observed_at=args.observed_at,
+            db_path=db_path,
+        )
+    if args.identity_action == "warehouse-resolve":
+        warehouse = resolve_warehouse_identifier(
+            args.warehouse_type,
+            args.provider_warehouse_id,
+            account_scope=args.account_scope,
+            provider=args.provider,
+            db_path=db_path,
+        )
+        return {"resolved": warehouse is not None, "canonical_warehouse": warehouse}
+    raise ValueError(f"Unsupported identity action: {args.identity_action}")
+
+
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
@@ -220,7 +331,12 @@ def main() -> None:
 
     db_path = Path(args.db)
     init_db(db_path)
-    if args.command == "demo":
+    if args.command == "identity":
+        try:
+            result = _run_identity_command(args, db_path)
+        except ValueError as exc:
+            parser.error(str(exc))
+    elif args.command == "demo":
         result = load_demo(str(db_path))
     elif args.command == "ingest":
         data, manifest = read_csv_bundle(args.directory)
@@ -228,6 +344,7 @@ def main() -> None:
     elif args.command == "status":
         result = get_summary(db_path)
         result["api_staging"] = get_staging_summary(db_path)
+        result["identity_registry"] = get_identity_summary(db_path)
     elif args.command == "reconcile":
         result = get_reconciliation(db_path)
     else:
