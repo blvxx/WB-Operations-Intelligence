@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
 from wbops.db import get_summary, init_db
+from wbops.schema_drift import get_schema_drift
 from wbops.source_status import get_source_status
 from wbops.staging import get_staging_summary
 
@@ -63,3 +64,17 @@ def source_staging() -> dict:
 def source_status() -> dict:
     """Expose canonical origin, raw staging and provider-normalization state."""
     return get_source_status()
+
+
+@app.get("/api/v1/source-schema")
+def source_schema(
+    source: str | None = None,
+    page_limit: int = 50,
+    records_per_page: int = 5000,
+) -> dict:
+    """Expose sampled provider field names and JSON types, never raw values."""
+    return get_schema_drift(
+        source=source,
+        page_limit=page_limit,
+        records_per_page=records_per_page,
+    )

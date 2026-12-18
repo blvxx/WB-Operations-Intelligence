@@ -90,7 +90,7 @@ def get_schema_drift(
             ).fetchone()[0])
             rows = connection.execute(
                 """
-                SELECT page_sha256, row_count, payload_json
+                SELECT row_count, payload_json
                 FROM api_staging_pages
                 WHERE source = ?
                 ORDER BY fetched_at DESC, imported_at DESC, page_sha256 ASC
@@ -157,10 +157,17 @@ def get_schema_drift(
                     ),
                 }
 
+            sampling_complete = (
+                len(rows) == total_pages
+                and sampled_records == records_in_scanned_pages
+                and invalid_pages == 0
+            )
             if not total_pages:
                 status = "no_data"
             elif unknown_fields or type_variations or invalid_pages:
                 status = "review_required"
+            elif not sampling_complete:
+                status = "sampling_incomplete"
             else:
                 status = "no_unrecognized_fields"
 
@@ -168,16 +175,12 @@ def get_schema_drift(
                 "source": provider_source,
                 "status": status,
                 "total_staged_pages": total_pages,
-                "scanned_pages": sampled_pages,
+                "scanned_pages": len(rows),
                 "page_limit": page_limit,
                 "records_in_scanned_pages": records_in_scanned_pages,
                 "sampled_records": sampled_records,
                 "records_per_page_limit": records_per_page,
-                "sampling_complete": (
-                    sampled_pages == total_pages
-                    and sampled_records == records_in_scanned_pages
-                    and invalid_pages == 0
-                ),
+                "sampling_complete": sampling_complete,
                 "invalid_page_count": invalid_pages,
                 "unknown_fields": unknown_fields,
                 "documented_fields_not_observed": unobserved_documented,
