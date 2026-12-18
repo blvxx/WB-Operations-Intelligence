@@ -49,8 +49,13 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
         "last_fetched_at": "2026-12-17T10:00:00+00:00",
         "by_source": [],
     })
+    monkeypatch.setattr(api, "get_source_status", lambda: {
+        "canonical_dataset": {"status": "normalized", "origin": "synthetic_demo"},
+        "raw_api_staging": {"status": "staged_not_normalized", "page_count": 2},
+        "normalization": {"contract_version": "1.0.0", "implementation_state": "not_implemented"},
+    })
 
-    health, summary, daily, risks, reconciliation, staging = _run_requests(
+    health, summary, daily, risks, reconciliation, staging, source_status = _run_requests(
         api.app,
         [
             ("GET", "/health"),
@@ -59,6 +64,7 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
             ("GET", "/api/v1/stock-risks"),
             ("GET", "/api/v1/reconciliation"),
             ("GET", "/api/v1/source-staging"),
+            ("GET", "/api/v1/source-status"),
         ],
     )
 
@@ -80,17 +86,22 @@ def test_read_only_api_health_analytics_and_staging_routes(monkeypatch):
     assert staging.status_code == 200
     assert staging.json()["page_count"] == 2
     assert staging.json()["record_count"] == 4
+    assert source_status.status_code == 200
+    assert source_status.json()["canonical_dataset"]["origin"] == "synthetic_demo"
+    assert source_status.json()["normalization"]["contract_version"] == "1.0.0"
 
 
 def test_analytics_api_is_read_only(monkeypatch):
     monkeypatch.setattr(api, "init_db", lambda: None)
     monkeypatch.setattr(api, "get_staging_summary", lambda: {})
-    summary, staging_write = _run_requests(
+    summary, staging_write, source_status_write = _run_requests(
         api.app,
         [
             ("POST", "/api/v1/summary"),
             ("POST", "/api/v1/source-staging"),
+            ("POST", "/api/v1/source-status"),
         ],
     )
     assert summary.status_code == 405
     assert staging_write.status_code == 405
+    assert source_status_write.status_code == 405
