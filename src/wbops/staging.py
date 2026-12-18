@@ -57,9 +57,11 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
     """Store one CLI JSON export as an immutable, checksum-addressed staging page.
 
     The checksum covers the stable page identity (source, request and item records),
-    not fetched_at or display notes. A later retrieval of the same provider page
-    is therefore idempotent while its original payload and first-seen timestamp
-    remain preserved in SQLite.
+    not fetched_at or display notes. Order Feed identity also includes response
+    snapshot_time and currency because they define the page-walk snapshot and the
+    monetary context. A later retrieval of the same provider page is therefore
+    idempotent while its original payload and first-seen timestamp remain preserved
+    in SQLite.
     """
     source_path = Path(input_file)
     if not source_path.is_file():
