@@ -9,6 +9,12 @@ import pytest
 from wbops.backup import backup_database, restore_database
 from wbops.cli import main
 from wbops.db import connect, get_summary
+from wbops.identity import (
+    register_product_identifier,
+    register_warehouse_identifier,
+    resolve_product_identifier,
+    resolve_warehouse_identifier,
+)
 from wbops.demo import load_demo
 from wbops.staging import get_staging_summary, stage_wb_export
 
@@ -35,6 +41,25 @@ def test_backup_and_restore_preserve_canonical_data_and_raw_staging(tmp_path):
     restored = tmp_path / "restored" / "wbops.db"
     payload = _seed_database(source)
 
+    with connect(source) as connection:
+        sku = connection.execute(
+            "SELECT sku FROM products ORDER BY sku LIMIT 1"
+        ).fetchone()[0]
+        warehouse = connection.execute(
+            "SELECT warehouse FROM stock_snapshots ORDER BY warehouse LIMIT 1"
+        ).fetchone()[0]
+    register_product_identifier(
+        "nm_id", "1001", sku,
+        account_scope="seller-main", source="synthetic_backup_fixture",
+        observed_at="2026-12-18T10:00:00Z", db_path=source,
+    )
+    register_warehouse_identifier(
+        "wb", "77", warehouse,
+        account_scope="seller-main", source="synthetic_backup_fixture",
+        display_name="Synthetic WB warehouse",
+        observed_at="2026-12-18T10:00:00Z", db_path=source,
+    )
+
     backup_result = backup_database(source, backup)
     restore_result = restore_database(backup, restored)
 
@@ -50,6 +75,12 @@ def test_backup_and_restore_preserve_canonical_data_and_raw_staging(tmp_path):
     restored_summary = get_summary(restored)
     assert restored_summary["sku_count"] == source_summary["sku_count"]
     assert get_staging_summary(restored)["page_count"] == 1
+    assert resolve_product_identifier(
+        "nm_id", "1001", account_scope="seller-main", db_path=restored
+    ) == sku
+    assert resolve_warehouse_identifier(
+        "wb", "77", account_scope="seller-main", db_path=restored
+    ) == warehouse
 
     with connect(restored) as connection:
         stored = connection.execute(

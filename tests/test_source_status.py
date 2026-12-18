@@ -18,6 +18,12 @@ def test_source_status_separates_canonical_data_from_raw_api_staging(loaded_db, 
     assert before["normalization"]["contract_state"] == "documented"
     assert before["normalization"]["implementation_state"] == "not_implemented"
     assert before["normalization"]["normalized_provider_rows"] == 0
+    assert before["normalization"]["canonical_model_version"] == "2"
+    assert before["identity_registry"] == {
+        "status": "empty",
+        "product_identifier_count": 0,
+        "warehouse_identifier_count": 0,
+    }
 
     export = tmp_path / "sales.json"
     payload = {
@@ -83,3 +89,27 @@ def test_machine_readable_normalization_contract_is_versioned_and_gated():
         "wildberries_analytics_wb_warehouses",
         "wildberries_analytics_seller_warehouses",
     }
+
+def test_source_status_reports_identity_counts_without_exposing_values(loaded_db):
+    import json
+
+    from wbops.db import connect
+    from wbops.identity import register_product_identifier
+    from wbops.source_status import get_source_status
+
+    with connect(loaded_db) as connection:
+        sku = connection.execute(
+            "SELECT sku FROM products ORDER BY sku LIMIT 1"
+        ).fetchone()[0]
+    register_product_identifier(
+        "barcode", "000-private-fixture", sku,
+        account_scope="seller-main", source="fixture", db_path=loaded_db,
+    )
+
+    result = get_source_status(loaded_db)
+    assert result["identity_registry"] == {
+        "status": "configured",
+        "product_identifier_count": 1,
+        "warehouse_identifier_count": 0,
+    }
+    assert "000-private-fixture" not in json.dumps(result)
