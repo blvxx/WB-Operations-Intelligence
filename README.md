@@ -28,6 +28,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
 - `wbops staging` lists staged-page metadata by source (request parameters, fetch/import times, row count and SHA-256) without printing raw order, sales or stock records.
 - The dashboard and `GET /api/v1/source-status` distinguish synthetic data, CSV imports, raw API staging, normalized canonical tables and missing data.
+- Bounded schema-drift diagnostics compare observed raw API field names and JSON types with the documented source contract; no raw values are returned.
 - Account-scoped product / warehouse identifier registries preserve provider IDs without conflating seller articles, NM IDs, size IDs, barcodes or warehouse display names.
 - Regression tests prove that raw API staging and malformed exports cannot mutate accepted canonical tables or dataset provenance.
 - Docker Compose, a pytest regression suite and GitHub Actions CI on Python 3.11 / 3.12.
@@ -159,6 +160,17 @@ wbops identity status
 Use a stable non-secret `--account-scope` alias for each seller account. Conflicts are rejected;
 the CLI never silently remaps an existing external ID.
 
+## Provider schema drift
+
+Inspect up to 50 recent staged pages per source and sample at most 5,000 records per page:
+
+```bash
+wbops schema-drift
+wbops schema-drift --source wildberries_statistics_sales --page-limit 100 --records-per-page 10000
+```
+
+The report lists documented fields not observed in the sample, unknown field names and JSON type variations. It never includes values or raw identifiers. A bounded sample is explicitly marked incomplete; field absence is observational only, not treated as a required-field failure. Unknown fields remain in the raw payload and are not normalized automatically.
+
 ## API
 
 | Method | Endpoint | Purpose |
@@ -170,6 +182,7 @@ the CLI never silently remaps an existing external ID.
 | GET | `/api/v1/reconciliation` | Inventory reconciliation |
 | GET | `/api/v1/source-staging` | Aggregate raw-page staging counts and freshness |
 | GET | `/api/v1/source-status` | Canonical dataset origin, raw-page state and normalization status |
+| GET | `/api/v1/source-schema` | Bounded field-name / JSON-type drift diagnostics; no raw values |
 
 ## Runtime data flow
 

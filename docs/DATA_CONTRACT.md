@@ -109,6 +109,20 @@ Wildberries API JSON exports can be preserved separately in the local `api_stagi
 
 Staged pages are deduplicated by checksum and remain separate from the normalized sales, orders, stock snapshots and inventory movements. Regression tests snapshot every canonical table and dataset metadata before and after staging, and verify that malformed API exports cannot change the accepted dataset. Staging metadata is exposed through `GET /api/v1/source-staging`; raw payloads are not exposed through the API.
 
+## Provider schema diagnostics
+
+`wbops schema-drift` and `GET /api/v1/source-schema` compare bounded samples of
+staged provider records with the documented `field_rules` for each source. The report
+contains field names, per-field record/page coverage, JSON-type counts, fields not
+observed in the sample and undocumented fields. It never emits raw field values.
+
+Sampling is bounded per source by page count and records per page. The response exposes
+`sampling_complete`; when a limit truncates the scan, status is `sampling_incomplete`
+rather than a false "stable" result. Field absence is observational only because some
+provider fields vary by report scope. Multiple non-null JSON types for one field and
+undocumented field names require review, but they do not enable or block normalization
+by themselves. Raw pages remain immutable and unknown fields are preserved.
+
 ## Important boundaries
 
 The normalized contract is an internal canonical format. It is not a claim that Wildberries exports use these exact headers or semantics. The versioned provider mapping boundary is documented separately in [Wildberries normalization contract v1.0.0](WILDBERRIES_NORMALIZATION_V1.md). It identifies candidate fields and blocked mappings; it does not enable ingestion. A future WB provider adapter must map official response fields to this contract and preserve source identifiers, source timestamps, currency, report periods and ingestion metadata.
