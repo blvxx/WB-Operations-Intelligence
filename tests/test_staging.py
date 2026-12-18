@@ -144,6 +144,92 @@ def test_staging_identity_changes_when_request_or_items_change(tmp_path):
     assert get_staging_summary(database)["page_count"] == 3
 
 
+def test_order_feed_snapshot_and_currency_are_part_of_staging_identity(tmp_path):
+    source = tmp_path / "order-feed.json"
+    database = tmp_path / "wbops.db"
+    base = export_payload(
+        source="wildberries_analytics_order_feed",
+        request={
+            "selectedPeriod": {
+                "start": "2026-12-17T00:00:00+03:00",
+                "end": "2026-12-18T00:00:00+03:00",
+            },
+            "pagination": {"offset": 0, "limit": 50},
+        },
+        items=[{"srid": "same-order", "status": "created"}],
+        row_count=1,
+        currency="RUB",
+        snapshot_time="2026-12-18T07:00:00Z",
+    )
+    write_export(source, base)
+    first = stage_wb_export(source, database)
+
+    # Fetch time and display notes must not split an otherwise identical snapshot page.
+    write_export(
+        source,
+        {**base, "fetched_at": "2026-12-18T08:10:00+00:00", "note": "Fetched again"},
+    )
+    same_page = stage_wb_export(source, database)
+
+    # The first page has no snapshot token in its request, so response snapshotTime
+    # must participate in the identity even when the item records are unchanged.
+    write_export(
+        source,
+        {**base, "snapshot_time": "2026-12-18T08:00:00Z"},
+    )
+    new_snapshot = stage_wb_export(source, database)
+
+    write_export(
+        source,
+        {**base, "currency": "USD"},
+    )
+    new_currency = stage_wb_export(source, database)
+
+    assert first["status"] == "staged"
+    assert same_page["status"] == "already_staged"
+    assert first["page_sha256"] == same_page["page_sha256"]
+    assert new_snapshot["status"] == "staged"
+    assert new_currency["status"] == "staged"
+    assert len({
+        first["page_sha256"],
+        new_snapshot["page_sha256"],
+        new_currency["page_sha256"],
+    }) == 3
+    assert get_staging_summary(database)["page_count"] == 3
+
+
+@pytest.mark.parametrize(
+    "overrides, message",
+    [
+        ({"snapshot_time": None}, "missing snapshot_time"),
+        ({"snapshot_time": "not-a-date"}, "ISO-8601 datetime"),
+        ({"snapshot_time": "2026-12-18T07:00:00"}, "must include a timezone"),
+        ({"currency": "  "}, "currency must be a non-empty string"),
+    ],
+)
+def test_order_feed_staging_requires_snapshot_provenance(tmp_path, overrides, message):
+    source = tmp_path / "order-feed.json"
+    payload = export_payload(
+        source="wildberries_analytics_order_feed",
+        request={
+            "selectedPeriod": {
+                "start": "2026-12-17T00:00:00+03:00",
+                "end": "2026-12-18T00:00:00+03:00",
+            },
+            "pagination": {"offset": 0, "limit": 50},
+        },
+        items=[{"srid": "same-order", "status": "created"}],
+        row_count=1,
+        currency="RUB",
+        snapshot_time="2026-12-18T07:00:00Z",
+    )
+    payload.update(overrides)
+    write_export(source, payload)
+
+    with pytest.raises(ValueError, match=message):
+        stage_wb_export(source, tmp_path / "wbops.db")
+
+
 @pytest.mark.parametrize(
     "key",
     ["accessToken", "api-key", "x-api-key", "refresh_token", "clientSecret", "set-cookie"],
