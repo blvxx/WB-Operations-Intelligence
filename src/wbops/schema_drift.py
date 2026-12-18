@@ -105,7 +105,6 @@ def get_schema_drift(
             sampled_records = 0
             records_in_scanned_pages = 0
             invalid_pages = 0
-            sampled_pages = 0
 
             for row in rows:
                 records_in_scanned_pages += int(row["row_count"])
@@ -120,7 +119,6 @@ def get_schema_drift(
                     continue
 
                 sample = items[:records_per_page]
-                sampled_pages += 1
                 sampled_records += len(sample)
                 page_fields: set[str] = set()
                 for item in sample:
@@ -134,7 +132,7 @@ def get_schema_drift(
                 for key in page_fields:
                     field_pages[key] += 1
 
-    # Build field-level diagnostics outside the DB loop; no source values are retained.
+            # Summarize field names and types only; raw values are never retained.
             documented = DOCUMENTED_FIELDS[provider_source]
             observed = set(field_records)
             unknown_fields = sorted(observed - documented)

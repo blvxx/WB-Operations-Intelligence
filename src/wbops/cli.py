@@ -20,9 +20,9 @@ from wbops.identity import (
     resolve_product_identifier,
     resolve_warehouse_identifier,
 )
-from wbops.schema_drift import get_schema_drift
 from wbops.ingest import load_dataset, read_csv_bundle
 from wbops.providers.wildberries import WildberriesAPIError, WildberriesClient
+from wbops.schema_drift import get_schema_drift
 from wbops.staging import ALLOWED_SOURCES, get_staging_summary, list_staged_pages, stage_wb_export
 
 
