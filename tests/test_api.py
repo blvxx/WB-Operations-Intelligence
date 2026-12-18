@@ -114,3 +114,19 @@ def test_analytics_api_is_read_only(monkeypatch):
     assert staging_write.status_code == 405
     assert source_status_write.status_code == 405
     assert schema_write.status_code == 405
+
+
+
+def test_schema_drift_api_rejects_invalid_filters_with_422(monkeypatch):
+    monkeypatch.setattr(api, "init_db", lambda: None)
+    invalid_source, invalid_page_limit, invalid_record_limit = _run_requests(
+        api.app,
+        [
+            ("GET", "/api/v1/source-schema?source=unknown"),
+            ("GET", "/api/v1/source-schema?page_limit=501"),
+            ("GET", "/api/v1/source-schema?records_per_page=0"),
+        ],
+    )
+    assert invalid_source.status_code == 422
+    assert invalid_page_limit.status_code == 422
+    assert invalid_record_limit.status_code == 422

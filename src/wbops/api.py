@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query
 
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
 from wbops.db import get_summary, init_db
@@ -68,13 +68,16 @@ def source_status() -> dict:
 
 @app.get("/api/v1/source-schema")
 def source_schema(
-    source: str | None = None,
-    page_limit: int = 50,
-    records_per_page: int = 5000,
+    source: str | None = Query(default=None),
+    page_limit: int = Query(default=50, ge=1, le=500),
+    records_per_page: int = Query(default=5000, ge=1, le=250_000),
 ) -> dict:
     """Expose sampled provider field names and JSON types, never raw values."""
-    return get_schema_drift(
-        source=source,
-        page_limit=page_limit,
-        records_per_page=records_per_page,
-    )
+    try:
+        return get_schema_drift(
+            source=source,
+            page_limit=page_limit,
+            records_per_page=records_per_page,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
