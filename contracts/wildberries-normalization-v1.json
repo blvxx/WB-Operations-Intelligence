@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "reviewed_on": "2026-12-18",
   "lifecycle_state": "specification_only",
-  "canonical_model_version": "1",
+  "canonical_model_version": "2",
   "general_rules": {
     "raw_payload_is_preserved": true,
     "unknown_fields": "retain_in_raw_payload; do_not_silently_drop",
@@ -271,5 +271,30 @@
     "Separate physical on-hand, buyer-available, reserved and transit inventory metrics instead of overloading stock_snapshots.on_hand.",
     "Document complete order lifecycle mapping before writing the canonical order status enum."
   ],
-  "migration_note": "WB announced POST /api/analytics/v1/order-feed as a replacement for the legacy Statistics orders and sales methods. Those endpoints continue to work, but WB says they will be disabled in the future and will announce a date separately. Do not build a long-lived sync engine around the legacy endpoints without a migration plan."
+  "migration_note": "WB announced POST /api/analytics/v1/order-feed as a replacement for the legacy Statistics orders and sales methods. Those endpoints continue to work, but WB says they will be disabled in the future and will announce a date separately. Do not build a long-lived sync engine around the legacy endpoints without a migration plan.",
+  "identity_registry": {
+    "product_table": "product_identifiers",
+    "warehouse_table": "warehouse_identifiers",
+    "account_scope": "Required non-secret local alias isolating seller accounts; never store an API token here.",
+    "product_identifier_types": [
+      "supplier_article",
+      "nm_id",
+      "chrt_id",
+      "barcode"
+    ],
+    "warehouse_types": [
+      "wb",
+      "seller"
+    ],
+    "conflict_policy": "Reject reassignment of a known provider identifier to a different canonical SKU or warehouse.",
+    "provenance_policy": "Preserve first-seen provenance and advance last-seen provenance only for newer observations.",
+    "normalization_state": "Identity storage and explicit mapping helpers are implemented; provider-to-canonical normalization remains blocked."
+  },
+  "target_model_changes_required": [
+    "Populate and verify the product identifier crosswalk for every source account and SKU before enabling provider normalization.",
+    "Populate and verify stable warehouse identifiers and ownership/type mappings; never key a warehouse by its display name alone.",
+    "Record source name, source row ID, page checksum, fetched_at, source event time, report window, currency and normalization contract version for every canonical row.",
+    "Separate physical on-hand, buyer-available, reserved and transit inventory metrics instead of overloading stock_snapshots.on_hand.",
+    "Document complete order lifecycle mapping before writing the canonical order status enum."
+  ]
 }

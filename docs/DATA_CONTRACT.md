@@ -77,6 +77,32 @@ Example:
 - Unknown operation, movement or order status values are rejected.
 - Invalid input is rejected before the existing dataset is deleted.
 
+## External identifier crosswalks
+
+The SQLite schema includes two mapping registries. They are lookup metadata, not normalized business facts:
+
+- `product_identifiers` maps a provider namespace and external value to a canonical SKU.
+  Supported namespaces are `supplier_article`, `nm_id`, `chrt_id` and `barcode`.
+- `warehouse_identifiers` maps a provider warehouse ID plus warehouse type (`wb` or
+  `seller`) to the canonical warehouse label used by the analytics model. Display names
+  and region labels are descriptive fields, never identity keys.
+
+Every mapping is scoped by a required `account_scope`: a stable, non-secret local alias
+such as `seller-main`. Never use an API token, password or other credential as the scope.
+The same external value may exist in different account scopes or identifier namespaces.
+
+Mapping helpers reject unknown SKUs, unsupported namespaces and attempts to reassign an
+existing provider identifier to another SKU or canonical warehouse. Repeated observations
+retain first-seen provenance and advance last-seen provenance only for newer observations.
+Barcode values are stored as text so leading zeroes are preserved. When a CSV dataset is
+replaced, product mappings for SKUs still present are retained; mappings for removed SKUs
+are pruned in the same transaction. Warehouse mappings remain scoped independently.
+
+These registries provide the missing identity storage boundary, but they do not enable
+automatic Wildberries normalization. Provider gates remain blocked until each account's
+mappings and source-specific status, financial, currency and stock semantics are verified.
+The read-only source-status endpoint reports registry counts only, never identifier values.
+
 ## Raw API staging
 
 Wildberries API JSON exports can be preserved separately in the local `api_staging_pages` table. This is a raw staging layer only: it does not convert provider values into the canonical tables. The API response's `quantity`, status, identifiers and money fields must be interpreted using the exact endpoint contract and token category before normalization. The staging SHA-256 identifies the stable page identity (source + request parameters + item records), excluding fetch time and display notes so a later retrieval of the same page remains idempotent. The original raw payload, UTC-normalized `fetched_at` and request metadata preserve provenance.
