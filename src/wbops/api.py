@@ -9,8 +9,8 @@ from fastapi import FastAPI
 
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
 from wbops.db import get_summary, init_db
-from wbops.staging import get_staging_summary
 from wbops.source_status import get_source_status
+from wbops.staging import get_staging_summary
 
 
 @asynccontextmanager
