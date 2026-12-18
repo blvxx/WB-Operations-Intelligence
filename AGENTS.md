@@ -15,6 +15,7 @@ Read this guide before editing code. This is a local-first marketplace operation
 - `src/wbops/`: Python package, CLI, canonical models, validation, imports, SQLite persistence, reconciliation, read-only API client and FastAPI endpoints.
 - `src/wbops/staging.py`: immutable raw API page staging, credential checks, source fingerprints and metadata listing.
 - `src/wbops/identity.py`: account-scoped product/warehouse identifier crosswalk registration, conflict checks and lookup.
+- `src/wbops/schema_drift.py`: bounded report-only inspection of staged provider field names and JSON types; never emit payload values.
 - `src/wbops/backup.py`: integrity-checked SQLite online backup and restore to a new path.
 - `app.py`: Streamlit dashboard.
 - `examples/sample_csv/`: synthetic/contract fixtures for normalized imports.
@@ -70,6 +71,8 @@ Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller 
 - Keep source provenance, request/fetch time and stable page identity for provider staging.
 - Do not conflate `supplier_article`, `nm_id`, `chrt_id`, barcode or warehouse display names. Register external IDs in the account-scoped crosswalks; never silently reassign a known ID.
 - `account_scope` is a non-secret local alias. Never store a WB token or credential in identity metadata.
+- Schema-drift output may contain field names, coverage counts and JSON types only. Do not expose source values or treat undocumented fields as canonical mapping instructions.
+- Keep sampling limits explicit; never label a truncated or empty scan as a complete schema check.
 - Raw WB API pages in SQLite staging are not canonical sales/orders/stock rows. Staging is not normalization or synchronization.
 - The WB adapter is read-only. Do not add order edits, supplies, pricing writes, campaign changes or other seller-side effects.
 - A stock balance is verifiable only when the source manifest confirms complete movements for the matching SKU/warehouse/time scope. If source coverage is incomplete, preserve `not_verifiable`; never infer a confirmed discrepancy from snapshots and sales alone.
