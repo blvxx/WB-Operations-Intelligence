@@ -9,13 +9,13 @@ import pytest
 from wbops.backup import backup_database, restore_database
 from wbops.cli import main
 from wbops.db import connect, get_summary
+from wbops.demo import load_demo
 from wbops.identity import (
     register_product_identifier,
     register_warehouse_identifier,
     resolve_product_identifier,
     resolve_warehouse_identifier,
 )
-from wbops.demo import load_demo
 from wbops.staging import get_staging_summary, stage_wb_export
 
 
