@@ -1,0 +1,275 @@
+{
+  "contract_id": "wb-operations-intelligence.wildberries-normalization",
+  "version": "1.0.0",
+  "reviewed_on": "2026-12-18",
+  "lifecycle_state": "specification_only",
+  "canonical_model_version": "1",
+  "general_rules": {
+    "raw_payload_is_preserved": true,
+    "unknown_fields": "retain_in_raw_payload; do_not_silently_drop",
+    "missing_required_fields": "reject_normalization_for_record",
+    "unknown_enum_values": "quarantine_record; do_not_coerce",
+    "source_timezone": "Use the endpoint's documented timezone. Statistics Main Reports date/dateFrom are Moscow time (UTC+03:00); persist normalized UTC plus original source value.",
+    "currency": "Do_not_infer_currency_from_numeric_values. Require seller currency metadata before writing monetary fields.",
+    "source_identity": "Keep provider identifiers and page_sha256 as provenance. Do not substitute srid, nmId, chrtId or barcode for one another.",
+    "warehouse_identity": "Keep warehouseId when the source provides it. A warehouse display name alone is not a globally stable warehouse key.",
+    "stock_metric": "Do_not_convert_buyer_available_or_transit_metrics_into_physical_on_hand.",
+    "financial_usage": "Operational Statistics Main Reports are preliminary. Do not use simplified forPay or priceWithDisc values as final accounting amounts."
+  },
+  "sources": [
+    {
+      "staging_source": "wildberries_statistics_orders",
+      "endpoint": "GET https://statistics-api.wildberries.ru/api/v1/supplier/orders",
+      "category": "Statistics",
+      "lifecycle": "legacy_method_still_available_migration_advised",
+      "documented_row_grain": "One response row represents one order item.",
+      "documented_refresh": "Approximately every 30 minutes",
+      "documented_retention": "No more than 90 days from order date",
+      "field_rules": {
+        "srid": {
+          "role": "provider_order_identifier",
+          "canonical_candidate": "orders.order_id",
+          "mapping_state": "candidate_requires_uniqueness_check"
+        },
+        "date": {
+          "role": "order_date",
+          "canonical_candidate": "orders.created_at",
+          "mapping_state": "candidate"
+        },
+        "lastChangeDate": {
+          "role": "change_cursor_and_provenance",
+          "canonical_candidate": null,
+          "mapping_state": "provenance_only"
+        },
+        "supplierArticle": {
+          "role": "seller_article",
+          "canonical_candidate": "products.sku",
+          "mapping_state": "external_identifier_only_until_crosswalk_exists"
+        },
+        "nmId": {
+          "role": "wildberries_item_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "warehouseName": {
+          "role": "warehouse_display_name",
+          "canonical_candidate": "orders.warehouse",
+          "mapping_state": "blocked_until_warehouse_identity_policy"
+        },
+        "warehouseType": {
+          "role": "provider_warehouse_type",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value"
+        },
+        "isCancel": {
+          "role": "cancellation_flag",
+          "canonical_candidate": null,
+          "mapping_state": "insufficient_for_canonical_order_status"
+        },
+        "totalPrice": {
+          "role": "provider_price_field",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value_until_price_semantics_and_currency_are_approved"
+        },
+        "finishedPrice": {
+          "role": "provider_price_field",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value_until_price_semantics_and_currency_are_approved"
+        },
+        "priceWithDisc": {
+          "role": "provider_price_field",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value_until_price_semantics_and_currency_are_approved"
+        }
+      },
+      "normalization_gate": "blocked",
+      "blocking_reasons": [
+        "The canonical orders.status enum cannot be derived from isCancel alone.",
+        "The canonical orders.unit_price requires an approved price definition and seller currency.",
+        "The current canonical model has no product identifier crosswalk for supplierArticle and nmId.",
+        "warehouseName and warehouseType do not yet establish the project's stable warehouse key."
+      ]
+    },
+    {
+      "staging_source": "wildberries_statistics_sales",
+      "endpoint": "GET https://statistics-api.wildberries.ru/api/v1/supplier/sales",
+      "category": "Statistics",
+      "lifecycle": "legacy_method_still_available_migration_advised",
+      "documented_row_grain": "One response row represents one purchase or return item.",
+      "documented_refresh": "Approximately every 30 minutes",
+      "documented_retention": "No more than 90 days from sale date",
+      "field_rules": {
+        "srid": {
+          "role": "provider_order_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_order_link_not_operation_id"
+        },
+        "saleID": {
+          "role": "provider_sale_or_return_identifier",
+          "canonical_candidate": "sales.record_id",
+          "mapping_state": "candidate_requires_uniqueness_and_direction_validation"
+        },
+        "date": {
+          "role": "purchase_or_return_date",
+          "canonical_candidate": "sales.occurred_at",
+          "mapping_state": "candidate"
+        },
+        "lastChangeDate": {
+          "role": "change_cursor_and_provenance",
+          "canonical_candidate": null,
+          "mapping_state": "provenance_only"
+        },
+        "supplierArticle": {
+          "role": "seller_article",
+          "canonical_candidate": "products.sku",
+          "mapping_state": "external_identifier_only_until_crosswalk_exists"
+        },
+        "nmId": {
+          "role": "wildberries_item_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "warehouseName": {
+          "role": "warehouse_display_name",
+          "canonical_candidate": "sales.warehouse",
+          "mapping_state": "blocked_until_warehouse_identity_policy"
+        },
+        "totalPrice": {
+          "role": "provider_price_field",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value_until_price_semantics_and_currency_are_approved"
+        },
+        "forPay": {
+          "role": "simplified_provider_payable_value",
+          "canonical_candidate": null,
+          "mapping_state": "never_use_as_final_financial_amount"
+        },
+        "priceWithDisc": {
+          "role": "simplified_provider_discounted_price",
+          "canonical_candidate": null,
+          "mapping_state": "never_use_as_final_financial_amount"
+        },
+        "saleID_prefix": {
+          "role": "possible sale_or_return indicator",
+          "canonical_candidate": null,
+          "mapping_state": "do_not_infer_operation_from_prefix_without_an_explicit_tested_provider_rule"
+        }
+      },
+      "normalization_gate": "blocked",
+      "blocking_reasons": [
+        "The canonical sales.operation sale/return direction needs an explicit provider rule verified against fixtures; it must not be inferred from an undocumented identifier prefix.",
+        "The canonical sales.amount requires an approved amount definition and seller currency.",
+        "The canonical model needs a documented policy for source IDs, corrections and duplicate rows.",
+        "Main Reports are preliminary and the documented simplified forPay and priceWithDisc values differ from realization-report accounting fields."
+      ]
+    },
+    {
+      "staging_source": "wildberries_analytics_wb_warehouses",
+      "endpoint": "POST https://seller-analytics-api.wildberries.ru/api/analytics/v1/stocks-report/wb-warehouses",
+      "category": "Analytics",
+      "documented_row_grain": "One response row represents one item size in one WB warehouse.",
+      "documented_refresh": "Approximately every 30 minutes",
+      "field_rules": {
+        "nmId": {
+          "role": "wildberries_item_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "chrtId": {
+          "role": "wildberries_size_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "warehouseId": {
+          "role": "provider_warehouse_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "warehouseName": {
+          "role": "warehouse_display_name",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value"
+        },
+        "regionName": {
+          "role": "provider_region_or_country",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value"
+        },
+        "quantity": {
+          "role": "quantity_available_for_customer_cart",
+          "canonical_candidate": null,
+          "mapping_state": "separate_metric_only_not_stock_snapshots.on_hand"
+        },
+        "inWayToClient": {
+          "role": "units_in_transit_to_customers",
+          "canonical_candidate": null,
+          "mapping_state": "separate_transit_metric"
+        },
+        "inWayFromClient": {
+          "role": "units_in_transit_from_customers",
+          "canonical_candidate": null,
+          "mapping_state": "separate_transit_metric"
+        }
+      },
+      "normalization_gate": "blocked",
+      "blocking_reasons": [
+        "quantity is buyer-available quantity, not physical on-hand stock.",
+        "The canonical stock_snapshots model has no metric_type dimension for buyer-available or transit quantities.",
+        "A fetch timestamp is not automatically the source snapshot's effective timestamp."
+      ]
+    },
+    {
+      "staging_source": "wildberries_analytics_seller_warehouses",
+      "endpoint": "POST https://seller-analytics-api.wildberries.ru/api/analytics/v1/stocks-report/seller-warehouses",
+      "category": "Analytics",
+      "documented_row_grain": "One response row represents one item size in one seller warehouse.",
+      "documented_refresh": "Approximately every 30 minutes",
+      "field_rules": {
+        "nmId": {
+          "role": "wildberries_item_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "chrtId": {
+          "role": "wildberries_size_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "warehouseId": {
+          "role": "provider_warehouse_identifier",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_as_external_identifier"
+        },
+        "warehouseName": {
+          "role": "warehouse_display_name",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value"
+        },
+        "regionName": {
+          "role": "provider_region_or_country",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_raw_value"
+        },
+        "quantity": {
+          "role": "provider_seller_warehouse_quantity",
+          "canonical_candidate": null,
+          "mapping_state": "preserve_until_physical_on_hand_semantics_are_confirmed"
+        }
+      },
+      "normalization_gate": "blocked",
+      "blocking_reasons": [
+        "The current canonical stock model requires an explicit physical on-hand snapshot and effective snapshot date.",
+        "The fetch timestamp is provenance, not proof of the source metric's effective time.",
+        "Product and warehouse identifiers need explicit crosswalk and scope rules."
+      ]
+    }
+  ],
+  "target_model_changes_required_before_normalization": [
+    "Add a product identifier crosswalk for supplierArticle, nmId, chrtId and barcode with namespace and source provenance.",
+    "Add stable warehouse identifiers and warehouse ownership/type dimensions; do not key a warehouse by its display name alone.",
+    "Record source name, source row ID, page checksum, fetched_at, source event time, report window, currency and normalization contract version for every canonical row.",
+    "Separate physical on-hand, buyer-available, reserved and transit inventory metrics instead of overloading stock_snapshots.on_hand.",
+    "Document complete order lifecycle mapping before writing the canonical order status enum."
+  ],
+  "migration_note": "WB announced POST /api/analytics/v1/order-feed as a replacement for the legacy Statistics orders and sales methods. Those endpoints continue to work, but WB says they will be disabled in the future and will announce a date separately. Do not build a long-lived sync engine around the legacy endpoints without a migration plan."
+}

@@ -27,7 +27,9 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
 - Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
 - `wbops staging` lists staged-page metadata by source (request parameters, fetch/import times, row count and SHA-256) without printing raw order, sales or stock records.
-- Docker Compose, 76 pytest tests and GitHub Actions CI on Python 3.11 / 3.12.
+- The dashboard and `GET /api/v1/source-status` distinguish synthetic data, CSV imports, raw API staging, normalized canonical tables and missing data.
+- Regression tests prove that raw API staging and malformed exports cannot mutate accepted canonical tables or dataset provenance.
+- Docker Compose, a pytest regression suite and GitHub Actions CI on Python 3.11 / 3.12.
 
 The synthetic demo intentionally includes one controlled stock difference so the reconciliation workflow has something to detect.
 
@@ -130,7 +132,7 @@ Both containers use the same local `./data` volume. The API is read-only in this
 
 A first read-only adapter is now included. It reads `WB_API_TOKEN` from the local environment and can fetch one page of Statistics orders, Statistics sales/returns, current WB-warehouse stock, or current seller-warehouse stock. Raw pages can be printed or exported locally as JSON.
 
-See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does not normalize pages into the canonical analytics tables. To preserve an exported page for investigation, run `wbops stage-wb --input data/wb-sales.json`; repeated imports are deduplicated by checksum. `wbops status` and `GET /api/v1/source-staging` expose aggregate staging counts only. The staging layer is covered by dedicated validation and idempotency tests. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
+See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does not normalize pages into the canonical analytics tables. To preserve an exported page for investigation, run `wbops stage-wb --input data/wb-sales.json`; repeated imports are deduplicated by checksum. `wbops status` and `GET /api/v1/source-staging` expose aggregate staging counts only; `GET /api/v1/source-status` reports canonical origin and whether provider pages remain raw or have been normalized. The staging layer is covered by dedicated validation and idempotency tests. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
 
 ## API
 
@@ -142,6 +144,7 @@ See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/
 | GET | `/api/v1/stock-risks` | Stock coverage signals |
 | GET | `/api/v1/reconciliation` | Inventory reconciliation |
 | GET | `/api/v1/source-staging` | Aggregate raw-page staging counts and freshness |
+| GET | `/api/v1/source-status` | Canonical dataset origin, raw-page state and normalization status |
 
 ## Runtime data flow
 

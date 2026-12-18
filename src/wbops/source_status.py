@@ -1,0 +1,100 @@
+"""Read-only status summary for canonical data and raw provider staging."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from wbops.db import connect, get_meta, init_db
+from wbops.staging import ALLOWED_SOURCES, get_staging_summary
+
+CANONICAL_TABLES = (
+    "products",
+    "sales",
+    "orders",
+    "stock_snapshots",
+    "inventory_movements",
+)
+SOURCE_LABELS = {
+    "wildberries_statistics_orders": "WB Statistics · orders (legacy)",
+    "wildberries_statistics_sales": "WB Statistics · sales and returns (legacy)",
+    "wildberries_analytics_wb_warehouses": "WB Analytics · WB warehouses",
+    "wildberries_analytics_seller_warehouses": "WB Analytics · seller warehouses",
+}
+
+
+def get_source_status(db_path: str | Path | None = None) -> dict[str, Any]:
+    """Describe data origin and normalization state without exposing raw records.
+
+    Canonical CSV/demo rows and raw API staging are intentionally reported as
+    separate layers. A canonical dataset is never assumed to originate from a
+    staged API page because no provider normalizer exists yet.
+    """
+    init_db(db_path)
+    with connect(db_path) as connection:
+        counts = {
+            table: int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+            for table in CANONICAL_TABLES
+        }
+
+    metadata = get_meta(db_path)
+    canonical_row_count = sum(counts.values())
+    source_kind = metadata.get("source_kind", "empty")
+    if canonical_row_count == 0:
+        canonical_status = "missing"
+        origin = "missing"
+    else:
+        canonical_status = "normalized"
+        if source_kind == "synthetic_demo":
+            origin = "synthetic_demo"
+        elif source_kind == "csv":
+            origin = "csv_import"
+        else:
+            origin = "other_import"
+
+    staging = get_staging_summary(db_path)
+    staged_by_source = {
+        row["source"]: row for row in staging.get("by_source", [])
+    }
+    sources = []
+    for source in sorted(ALLOWED_SOURCES):
+        staged = staged_by_source.get(source, {})
+        page_count = int(staged.get("page_count", 0))
+        sources.append(
+            {
+                "source": source,
+                "label": SOURCE_LABELS.get(source, source),
+                "status": "staged_not_normalized" if page_count else "not_staged",
+                "page_count": page_count,
+                "record_count": int(staged.get("record_count", 0)),
+                "last_fetched_at": staged.get("last_fetched_at"),
+            }
+        )
+
+    return {
+        "canonical_dataset": {
+            "status": canonical_status,
+            "origin": origin,
+            "source_kind": source_kind if canonical_row_count else "empty",
+            "source_label": metadata.get("source_label") if canonical_row_count else None,
+            "loaded_at": metadata.get("loaded_at") if canonical_row_count else None,
+            "row_count": canonical_row_count,
+            "table_counts": counts,
+            "inventory_movements_complete": (
+                metadata.get("inventory_movements_complete", "false").lower() == "true"
+            ),
+        },
+        "raw_api_staging": {
+            "status": "staged_not_normalized" if staging["page_count"] else "not_staged",
+            "page_count": int(staging["page_count"]),
+            "record_count": int(staging["record_count"]),
+            "last_fetched_at": staging["last_fetched_at"],
+            "sources": sources,
+        },
+        "normalization": {
+            "contract_version": "1.0.0",
+            "contract_state": "documented",
+            "implementation_state": "not_implemented",
+            "normalized_provider_rows": 0,
+        },
+    }
