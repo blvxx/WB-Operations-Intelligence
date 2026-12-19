@@ -23,7 +23,8 @@
 - [x] Define a machine-readable Wildberries normalization contract v1.0.0; runtime mapping intentionally remains blocked
 - [x] Add account-scoped product and warehouse identifier crosswalks, with safe CLI registration / lookup and conflict detection
 - [x] Add bounded schema-drift diagnostics for staged provider fields, JSON types and scan completeness
-- [ ] Normalize raw provider pages into source-specific staging tables
+- [x] Add an account-scoped typed source landing for Order Feed snapshots and items, linked to immutable raw page checksums; quarantine unknown statuses and malformed rows without canonical writes.
+- [ ] Add source-specific typed landings for Statistics and stock exports only after their field, identifier, time, quantity and currency rules are verified.
 - [ ] Persist source IDs, report IDs, source timestamps, report windows and durable cursors
 - [ ] Orchestrate pagination, token-specific rate limits, retries and idempotent imports
 - [ ] Add data freshness and partial-sync warnings
