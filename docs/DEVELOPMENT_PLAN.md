@@ -34,7 +34,7 @@
 ## P3 — operational analytics quality
 
 - [ ] Expand reconciliation coverage tests for partial periods, transfers, returns, write-offs and missing opening/closing snapshots.
-- [ ] Add freshness indicators that distinguish last fetch from last successful normalization.
+- [x] Add per-source collection health and data-freshness warnings: partial page walks, paused/stalled cursors, likely interrupted runs and completed runs older than the 24-hour operational threshold. Keep the summary aggregate-only and explicitly separate source fetch freshness from normalization (which remains unimplemented).
 - [ ] Add KPI formula documentation for sales, returns, stock cover and risk signals.
 - [ ] Clearly mark non-accounting estimates and source limitations in dashboard exports.
 - [ ] Add health/readiness and structured logs without exposing tokens or raw customer records.
