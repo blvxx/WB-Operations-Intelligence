@@ -122,7 +122,7 @@ def test_typed_landing_preserves_valid_source_rows_and_raw_payload(tmp_path, sou
         assert row["warehouse_id"] == (
             "-999999" if source == "wildberries_analytics_wb_warehouses" else "77"
         )
-        assert row["quantity_available"] == 43
+        assert row["source_quantity"] == 43
         assert row["is_cancel"] is None
         if source == "wildberries_analytics_wb_warehouses":
             assert row["in_way_to_client"] == 14
@@ -191,9 +191,9 @@ def test_stock_rows_quarantine_negative_fractional_and_boolean_quantities(tmp_pa
         rows = connection.execute(
             "SELECT * FROM wb_source_landing_rows ORDER BY row_index"
         ).fetchall()
-    assert rows[0]["quantity_available"] == 43
-    assert rows[1]["quantity_available"] is None
-    assert rows[2]["quantity_available"] is None
+    assert rows[0]["source_quantity"] == 43
+    assert rows[1]["source_quantity"] is None
+    assert rows[2]["source_quantity"] is None
     assert "quantity:expected_non_negative_integer" in json.loads(
         rows[1]["validation_errors_json"]
     )
