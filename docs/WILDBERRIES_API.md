@@ -59,6 +59,78 @@ The orders and sales commands perform one request only. With the default `--flag
 
 If `--output` is omitted, JSON is printed to stdout. Order and sales exports are raw source data: keep them local and review them before sharing.
 
+## Resumable page collection
+
+Use `wbops wb-collect` when you need more than one page. It collects serially, stages every page immediately, and persists the cursor after each page. The `--max-pages` limit applies to one invocation; reaching it returns `status=limit_reached` with the next cursor already stored.
+
+Statistics orders:
+
+```bash
+wbops wb-collect \
+  --source wildberries_statistics_orders \
+  --date-from "2026-12-01T00:00:00" \
+  --account-scope seller-main \
+  --token-type personal \
+  --max-pages 20
+```
+
+Statistics sales/returns:
+
+```bash
+wbops wb-collect \
+  --source wildberries_statistics_sales \
+  --date-from "2026-12-01T00:00:00" \
+  --account-scope seller-main \
+  --token-type personal \
+  --max-pages 20
+```
+
+Order Feed (the collector keeps the same `snapshotTime` across the page walk and stops only after an empty `orders` page):
+
+```bash
+wbops wb-collect \
+  --source wildberries_analytics_order_feed \
+  --start "2026-12-18T00:00:00+03:00" \
+  --end "2026-12-19T00:00:00+03:00" \
+  --account-scope seller-main \
+  --token-type service \
+  --limit 500 \
+  --max-pages 20
+```
+
+WB warehouse stock or seller warehouse stock:
+
+```bash
+wbops wb-collect \
+  --source wildberries_analytics_wb_warehouses \
+  --account-scope seller-main \
+  --token-type personal \
+  --limit 250000 \
+  --max-pages 10
+
+wbops wb-collect \
+  --source wildberries_analytics_seller_warehouses \
+  --account-scope seller-main \
+  --token-type service \
+  --limit 250000 \
+  --max-pages 10
+```
+
+Supported `--token-type` values are `personal`, `service`, `base_with_secret` and `base`. This flag is used to calculate the documented pacing interval; it does not grant token permissions. The actual `WB_API_TOKEN` still needs the required API category/scope. Select the value that matches the actual token type, not merely the requested method.
+
+The collector honours the documented request spacing: Statistics orders (one minute for Personal / Service / Base-with-secret; three hours for Base), Statistics sales (one minute; two hours for Base), Order Feed (one minute; three hours for Base), and Stocks Reports (20 seconds; Base is not supported). The last request start is persisted before network I/O. If a process is interrupted and you rerun the same source, account scope and query, the collector waits only for the remaining interval and resumes from the last saved cursor. It does not make parallel requests.
+
+The cursor rules are source-specific:
+- Statistics uses the returned `lastChangeDate` as the next `dateFrom` cursor when `flag=0`; `flag=1` is a date filter and does not provide an incremental cursor.
+- Order Feed reuses one response `snapshotTime` and increases `offset` until an empty page is returned.
+- Stocks Reports use sequential `offset` pages. These are current-stock reports, not a versioned inventory snapshot; the source can change while a multi-page walk is in progress.
+
+The default page budget is 10; `--max-pages` accepts 1–500. Rerunning the same command resumes. Use `--restart` only to deliberately reset the progress journal for that exact query; the raw checksum-addressed pages remain stored and can still be deduplicated. The page journal makes a replay safe if a process stops after raw staging but before cursor update, so collection counters are not incremented twice for the same page checksum.
+
+A timeout or API error pauses the run and preserves its last confirmed cursor. The collector does not automatically retry 429 responses or interpret `Retry-After`; rerun the same command to resume, and check the current WB method documentation before doing so. `wbops status` and the dashboard show collection progress as aggregate counts only.
+
+`wbops wb-collect` performs only read operations. It does not create supplies, change prices, update orders or write anything to the seller account.
+
 ## Preserve an export in the local staging layer
 
 After fetching a page to a local JSON file, preserve it for investigation without interpreting provider-specific fields:
