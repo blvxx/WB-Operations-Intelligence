@@ -15,6 +15,13 @@ from wbops.order_feed_staging import (
     persist_order_feed_landing,
     prepare_order_feed_landing,
 )
+from wbops.source_landing import (
+    TYPED_SOURCE_LANDING_SOURCES,
+    create_source_landing_schema,
+    get_source_landing_summaries,
+    persist_source_landing,
+    prepare_source_landing,
+)
 
 ALLOWED_SOURCES = {
     "wildberries_statistics_orders",
@@ -152,6 +159,11 @@ def stage_wb_export(
         if source == "wildberries_analytics_order_feed"
         else None
     )
+    prepared_source_landing = (
+        prepare_source_landing(payload, account_scope)
+        if source in TYPED_SOURCE_LANDING_SOURCES and account_scope is not None
+        else None
+    )
     stable_identity = json.dumps(
         identity,
         ensure_ascii=False,
@@ -170,6 +182,8 @@ def stage_wb_export(
     with connect(db_path) as connection:
         if prepared_order_feed is not None:
             create_order_feed_landing_schema(connection)
+        if prepared_source_landing is not None:
+            create_source_landing_schema(connection)
         cursor = connection.execute(
             """
             INSERT OR IGNORE INTO api_staging_pages
@@ -194,6 +208,14 @@ def stage_wb_export(
                 page_sha256=payload_sha256,
                 fetched_at=fetched_at_utc,
             )
+        source_landing = None
+        if prepared_source_landing is not None:
+            source_landing = persist_source_landing(
+                connection,
+                prepared=prepared_source_landing,
+                page_sha256=payload_sha256,
+                fetched_at=fetched_at_utc,
+            )
 
     result = {
         "status": "staged" if inserted else "already_staged",
@@ -204,6 +226,8 @@ def stage_wb_export(
     }
     if order_feed_landing is not None:
         result["order_feed_landing"] = order_feed_landing
+    if source_landing is not None:
+        result["typed_source_landing"] = source_landing
     return result
 
 
@@ -230,6 +254,7 @@ def get_staging_summary(db_path: str | Path | None = None) -> dict[str, Any]:
             """
         ).fetchall()
         order_feed_landing = get_order_feed_landing_summary(connection)
+        typed_source_landings = get_source_landing_summaries(connection)
 
     return {
         "page_count": int(totals["page_count"]),
@@ -245,6 +270,7 @@ def get_staging_summary(db_path: str | Path | None = None) -> dict[str, Any]:
             for row in rows
         ],
         "order_feed_landing": order_feed_landing,
+        "typed_source_landings": typed_source_landings,
     }
 
 
