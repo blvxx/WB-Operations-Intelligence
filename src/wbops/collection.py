@@ -750,13 +750,18 @@ def get_collection_summary(db_path: str | Path | None = None) -> dict[str, Any]:
         ).fetchone()
         rows = connection.execute(
             """
-            SELECT source, status, COUNT(*) AS run_count,
-                   COALESCE(SUM(page_count), 0) AS page_count,
-                   COALESCE(SUM(record_count), 0) AS record_count,
-                   MAX(last_fetched_at) AS last_fetched_at
-            FROM wb_collection_cursors
-            GROUP BY source, status
-            ORDER BY source, status
+            SELECT c.source, c.status,
+                   COUNT(DISTINCT c.query_sha256) AS run_count,
+                   COUNT(p.page_sha256) AS page_count,
+                   COALESCE(SUM(p.row_count), 0) AS record_count,
+                   MAX(p.fetched_at) AS last_fetched_at
+            FROM wb_collection_cursors c
+            LEFT JOIN wb_collection_pages p
+              ON p.source = c.source
+             AND p.account_scope = c.account_scope
+             AND p.query_sha256 = c.query_sha256
+            GROUP BY c.source, c.status
+            ORDER BY c.source, c.status
             """
         ).fetchall()
     return {
