@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a local-first marketplace operations capability.
+title: "[FEATURE] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Operational problem
+    validations:
+      required: true
+  - type: textarea
+    id: contract
+    attributes:
+      label: Data source and contract
+      description: Explain provider field semantics, identity and completeness requirements.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria and safety boundaries
+    validations:
+      required: true

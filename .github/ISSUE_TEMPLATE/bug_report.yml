@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible import, staging, collection or reconciliation defect.
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - CSV import / validation
+        - Wildberries API client / collection
+        - Raw page staging
+        - Typed source landing
+        - Canonical tables / reconciliation
+        - Dashboard / FastAPI
+        - Backup / restore
+        - CI / documentation
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Observed and expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Safe reproduction steps
+      description: Use synthetic fixtures and a redacted account alias only.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Test output or safe diagnostics
+      description: Never attach WB tokens, seller exports, order identifiers or raw personal data.
+    validations:
+      required: false
