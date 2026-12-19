@@ -519,7 +519,7 @@ def get_source_landing_summaries(connection: Any) -> dict[str, dict[str, Any]]:
         """
     ).fetchall()
     summaries = {
-        source: {
+        row["source"]: {
             "status": "typed_source_landing",
             "page_count": int(row["page_count"] or 0),
             "record_count": int(row["record_count"] or 0),
