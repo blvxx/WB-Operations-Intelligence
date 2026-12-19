@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS wb_collection_cursors (
     record_count INTEGER NOT NULL DEFAULT 0 CHECK (record_count >= 0),
     last_page_sha256 TEXT,
     last_fetched_at TEXT,
+    last_request_at TEXT,
     last_error TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -111,6 +112,16 @@ def _create_schema(db_path: str | Path | None) -> None:
     init_db(db_path)
     with connect(db_path) as connection:
         connection.executescript(COLLECTION_SCHEMA_SQL)
+        columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(wb_collection_cursors)"
+            ).fetchall()
+        }
+        if "last_request_at" not in columns:
+            connection.execute(
+                "ALTER TABLE wb_collection_cursors ADD COLUMN last_request_at TEXT"
+            )
 
 
 def _load_or_create_state(
@@ -184,6 +195,62 @@ def _load_or_create_state(
     return state
 
 
+def _record_request_start(
+    db_path: str | Path | None,
+    *,
+    source: str,
+    account_scope: str,
+    query_sha256: str,
+    requested_at: str,
+) -> None:
+    """Persist request start before network I/O so an interrupted run still honours limits."""
+    with connect(db_path) as connection:
+        connection.execute(
+            """
+            UPDATE wb_collection_cursors
+            SET last_request_at = ?, status = 'in_progress',
+                updated_at = ?
+            WHERE source = ? AND account_scope = ? AND query_sha256 = ?
+            """,
+            (
+                requested_at,
+                requested_at,
+                source,
+                account_scope,
+                query_sha256,
+            ),
+        )
+
+
+def _wait_until_allowed(
+    last_request_at: str | None,
+    interval_seconds: int,
+    *,
+    now_fn: Callable[[], datetime],
+    sleep_fn: Callable[[float], None],
+) -> datetime:
+    """Wait only for the remaining documented interval since the last request start."""
+    now = now_fn()
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now_fn must return a timezone-aware datetime")
+    now_utc = now.astimezone(UTC)
+    if last_request_at is None:
+        return now_utc
+
+    previous = datetime.fromisoformat(last_request_at.replace("Z", "+00:00"))
+    if previous.tzinfo is None or previous.utcoffset() is None:
+        raise ValueError("Stored collection request timestamp must include a timezone")
+    elapsed = (now_utc - previous.astimezone(UTC)).total_seconds()
+    remaining = max(0.0, interval_seconds - elapsed)
+    if remaining:
+        sleep_fn(remaining)
+        now = now_fn()
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now_fn must return a timezone-aware datetime")
+        now_utc = now.astimezone(UTC)
+    return now_utc
+
+
 def _save_state(
     db_path: str | Path | None,
     *,
@@ -196,6 +263,7 @@ def _save_state(
     record_count: int,
     last_page_sha256: str | None,
     last_fetched_at: str | None,
+    last_request_at: str | None,
     last_error: str | None = None,
 ) -> None:
     if status not in COLLECTION_STATUSES:
@@ -206,8 +274,8 @@ def _save_state(
             """
             UPDATE wb_collection_cursors
             SET cursor_json = ?, status = ?, page_count = ?, record_count = ?,
-                last_page_sha256 = ?, last_fetched_at = ?, last_error = ?,
-                updated_at = ?
+                last_page_sha256 = ?, last_fetched_at = ?, last_request_at = ?,
+                last_error = ?, updated_at = ?
             WHERE source = ? AND account_scope = ? AND query_sha256 = ?
             """,
             (
@@ -217,6 +285,7 @@ def _save_state(
                 record_count,
                 last_page_sha256,
                 last_fetched_at,
+                last_request_at,
                 last_error,
                 now,
                 source,
@@ -349,13 +418,26 @@ def collect_wildberries_pages(
     total_records = int(state["record_count"])
     last_page_sha256 = state["last_page_sha256"]
     last_fetched_at = state["last_fetched_at"]
+    last_request_at = state.get("last_request_at")
     pages_this_run = 0
     status = "in_progress"
 
     while pages_this_run < max_pages:
-        if pages_this_run:
-            sleep_fn(interval)
-        fetched_at = now_fn().astimezone(UTC).isoformat(timespec="seconds")
+        request_started_at = _wait_until_allowed(
+            last_request_at,
+            interval,
+            now_fn=now_fn,
+            sleep_fn=sleep_fn,
+        ).isoformat(timespec="seconds")
+        _record_request_start(
+            db_path,
+            source=source,
+            account_scope=account_scope,
+            query_sha256=query_sha256,
+            requested_at=request_started_at,
+        )
+        last_request_at = request_started_at
+        fetched_at = request_started_at
         try:
             if source == "wildberries_statistics_orders":
                 page = client.fetch_orders_page(cursor["date_from"], flag=flag)
@@ -473,6 +555,7 @@ def collect_wildberries_pages(
                         record_count=total_records,
                         last_page_sha256=last_page_sha256,
                         last_fetched_at=last_fetched_at,
+                        last_request_at=last_request_at,
                         last_error="Provider returned a cursor that did not advance; no retry was attempted.",
                     )
                     break
@@ -492,6 +575,7 @@ def collect_wildberries_pages(
                 record_count=total_records,
                 last_page_sha256=last_page_sha256,
                 last_fetched_at=last_fetched_at,
+                last_request_at=last_request_at,
             )
 
             if status == "complete":
@@ -508,7 +592,12 @@ def collect_wildberries_pages(
                 record_count=total_records,
                 last_page_sha256=last_page_sha256,
                 last_fetched_at=last_fetched_at,
-                last_error=f"{type(exc).__name__}: {str(exc)[:240]}",
+                last_request_at=last_request_at,
+                last_error=(
+                    str(exc)[:240]
+                    if isinstance(exc, WildberriesAPIError)
+                    else type(exc).__name__
+                ),
             )
             raise
 
@@ -525,6 +614,7 @@ def collect_wildberries_pages(
             record_count=total_records,
             last_page_sha256=last_page_sha256,
             last_fetched_at=last_fetched_at,
+            last_request_at=last_request_at,
         )
 
     return {
