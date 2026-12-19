@@ -360,6 +360,10 @@ def test_failed_api_request_is_paced_after_restart_and_cursor_is_preserved(tmp_p
             "SELECT retry_not_before_at FROM wb_collection_cursors"
         ).fetchone()[0]
     assert retry_deadline is None
+    paused_summary = get_collection_summary(database, now=clock.now())
+    paused_run = paused_summary["latest_by_source"][0]
+    assert paused_run["health_status"] == "healthy"
+    assert paused_run["freshness_status"] == "fresh"
 
 
 def test_rate_limit_intervals_match_source_and_token_categories():
