@@ -137,7 +137,12 @@ def _integer_identifier(value: Any, *, allow_negative: bool = False) -> str | No
 
 
 def _non_negative_integer(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value < 0
+        or value > 2**63 - 1
+    ):
         return None
     return value
 
