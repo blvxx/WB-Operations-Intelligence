@@ -9,6 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from wbops.db import connect, init_db
+from wbops.order_feed_staging import (
+    create_order_feed_landing_schema,
+    persist_order_feed_landing,
+    prepare_order_feed_landing,
+)
 
 ALLOWED_SOURCES = {
     "wildberries_statistics_orders",
@@ -53,7 +58,7 @@ def _reject_non_finite_json_constant(value: str) -> None:
     raise ValueError(f"Non-standard JSON numeric constant {value!r} is not allowed")
 
 
-def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -> dict[str, Any]:
+def stage_wb_export(\n    input_file: str | Path,\n    db_path: str | Path | None = None,\n    *,\n    account_scope: str | None = None,\n) -> dict[str, Any]:
     """Store one CLI JSON export as an immutable, checksum-addressed staging page.
 
     The checksum covers the stable page identity (source, request and item records),
@@ -110,6 +115,11 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
         raise ValueError("row_count must equal the number of items")
 
     _reject_credentials(payload)
+    prepared_order_feed = (
+        prepare_order_feed_landing(payload, account_scope)
+        if source == "wildberries_analytics_order_feed"
+        else None
+    )
     canonical_payload = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
@@ -150,7 +160,10 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
     imported_at = datetime.now(UTC).isoformat(timespec="seconds")
     init_db(db_path)
 
+    order_feed_landing = None
     with connect(db_path) as connection:
+        if prepared_order_feed is not None:
+            create_order_feed_landing_schema(connection)
         cursor = connection.execute(
             """
             INSERT OR IGNORE INTO api_staging_pages
@@ -168,14 +181,24 @@ def stage_wb_export(input_file: str | Path, db_path: str | Path | None = None) -
             ),
         )
         inserted = cursor.rowcount == 1
+        if prepared_order_feed is not None:
+            order_feed_landing = persist_order_feed_landing(
+                connection,
+                prepared=prepared_order_feed,
+                page_sha256=payload_sha256,
+                fetched_at=fetched_at_utc,
+            )
 
-    return {
+    result = {
         "status": "staged" if inserted else "already_staged",
         "source": source,
         "row_count": row_count,
         "page_sha256": payload_sha256,
         "fetched_at": fetched_at_utc,
     }
+    if order_feed_landing is not None:
+        result["order_feed_landing"] = order_feed_landing
+    return result
 
 
 def get_staging_summary(db_path: str | Path | None = None) -> dict[str, Any]:
