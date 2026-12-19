@@ -40,9 +40,12 @@ class FakeClient:
         self.order_feed_pages: dict[int, OrderFeedPage] = {}
         self.calls: list[tuple[str, object]] = []
         self.failure_once: Exception | None = None
+        self.failure_sequence: list[Exception] = []
 
     def fetch_orders_page(self, date_from, *, flag=0):
         self.calls.append(("orders", date_from))
+        if self.failure_sequence:
+            raise self.failure_sequence.pop(0)
         if self.failure_once is not None:
             error, self.failure_once = self.failure_once, None
             raise error
@@ -301,7 +304,15 @@ def test_failed_api_request_is_paced_after_restart_and_cursor_is_preserved(tmp_p
     database = tmp_path / "wbops.db"
     client = FakeClient()
     initial = "2026-12-18T00:00:00"
-    client.failure_once = WildberriesAPIError(429, "/api/v1/supplier/orders", "rate limit exceeded")
+    client.failure_sequence = [
+        WildberriesAPIError(
+            429,
+            "/api/v1/supplier/orders",
+            "rate limit exceeded",
+            retry_after_seconds=120,
+        )
+        for _ in range(3)
+    ]
     clock = FakeClock()
 
     with pytest.raises(WildberriesAPIError):
@@ -319,12 +330,13 @@ def test_failed_api_request_is_paced_after_restart_and_cursor_is_preserved(tmp_p
 
     with connect(database) as connection:
         state = connection.execute(
-            "SELECT status, cursor_json, last_request_at, last_fetched_at, last_error "
-            "FROM wb_collection_cursors"
+            "SELECT status, cursor_json, last_request_at, retry_not_before_at, "
+            "last_fetched_at, last_error FROM wb_collection_cursors"
         ).fetchone()
     assert state["status"] == "paused"
     assert json.loads(state["cursor_json"]) == {"date_from": initial, "flag": 0}
     assert state["last_request_at"] is not None
+    assert state["retry_not_before_at"] is not None
     assert state["last_fetched_at"] is None
     assert "rate limit exceeded" in state["last_error"]
 
@@ -342,7 +354,12 @@ def test_failed_api_request_is_paced_after_restart_and_cursor_is_preserved(tmp_p
     )
 
     assert resumed["status"] == "complete"
-    assert clock.sleeps == [60]
+    assert clock.sleeps == [120, 120, 120]
+    with connect(database) as connection:
+        retry_deadline = connection.execute(
+            "SELECT retry_not_before_at FROM wb_collection_cursors"
+        ).fetchone()[0]
+    assert retry_deadline is None
 
 
 def test_rate_limit_intervals_match_source_and_token_categories():
@@ -599,3 +616,69 @@ def test_statistics_cursor_comparison_handles_offset_and_moscow_naive_timestamp(
 
     assert result["status"] == "limit_reached"
     assert result["next_cursor"] == {"date_from": next_cursor, "flag": 0}
+
+
+
+def test_collection_retries_429_using_retry_after_before_success(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    client.failure_sequence = [
+        WildberriesAPIError(
+            429,
+            "/api/v1/supplier/orders",
+            "rate limit exceeded",
+            retry_after_seconds=75,
+        )
+    ]
+    client.order_pages[initial] = CursorPage(items=[], next_date_from=None)
+    clock = FakeClock()
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert result["status"] == "complete"
+    assert client.calls == [("orders", initial), ("orders", initial)]
+    assert clock.sleeps == [75]
+    with connect(database) as connection:
+        state = connection.execute(
+            "SELECT retry_not_before_at, last_request_at FROM wb_collection_cursors"
+        ).fetchone()
+    assert state["retry_not_before_at"] is None
+    assert state["last_request_at"] == "2026-12-19T08:01:15+00:00"
+
+
+def test_collection_retries_server_error_without_bypassing_static_token_pacing(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    client.failure_sequence = [
+        WildberriesAPIError(503, "/api/v1/supplier/orders", "upstream unavailable")
+    ]
+    client.order_pages[initial] = CursorPage(items=[], next_date_from=None)
+    clock = FakeClock()
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert result["status"] == "complete"
+    assert client.calls == [("orders", initial), ("orders", initial)]
+    assert clock.sleeps == [1, 59]
