@@ -21,6 +21,13 @@ def _stage(
         "items": items,
     }
     if source == "wildberries_analytics_order_feed":
+        payload["request"] = {
+            "selectedPeriod": {
+                "start": "2026-12-17T00:00:00+03:00",
+                "end": "2026-12-18T00:00:00+03:00",
+            },
+            "pagination": {"offset": 0, "limit": 50},
+        }
         payload.update(
             snapshot_time="2026-12-18T07:00:00Z",
             currency="RUB",
