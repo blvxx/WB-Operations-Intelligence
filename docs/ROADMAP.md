@@ -25,8 +25,10 @@
 - [x] Add bounded schema-drift diagnostics for staged provider fields, JSON types and scan completeness
 - [x] Add an account-scoped typed source landing for Order Feed snapshots and items, linked to immutable raw page checksums; quarantine unknown statuses and malformed rows without canonical writes.
 - [x] Add source-specific typed landings for Statistics orders/sales and WB/seller stock reports; preserve source identifiers and Moscow-time strings, keep money/availability semantics source-native, quarantine malformed rows and do not write canonical tables.
-- [ ] Persist source IDs, report IDs, source timestamps, report windows and durable cursors
-- [ ] Orchestrate pagination, token-specific rate limits, retries and idempotent imports
+- [x] Persist account-scoped source, exact query/report window, cursor, request/fetch timestamps and raw page checksums in SQLite.
+- [x] Add bounded serial pagination for Statistics orders/sales, Order Feed and both stock reports; persist a page journal so replay after interruption does not double-count pages.
+- [x] Apply documented static request spacing by token type, pause on API failures and resume from the last confirmed cursor; stop on stalled/backward cursors or an Order Feed snapshot change.
+- [ ] Add Retry-After-aware automatic retries/backoff. Current collector deliberately does not retry failed requests; rerun the same command to resume after the documented interval.
 - [ ] Add data freshness and partial-sync warnings
 - [ ] Map only documented fields with explicit warehouse, currency and report-period semantics after the v1 contract gates are satisfied
 
