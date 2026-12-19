@@ -90,7 +90,7 @@ Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller 
 - Collection progress is scoped by source, non-secret account alias and exact query. Re-running the same query resumes; `--restart` resets only its collection journal, not raw staging pages.
 - Persist request-start time before every network call. Keep page-level checksum journaling so a crash after staging but before cursor checkpoint cannot double-count a replay.
 - Keep Order Feed `snapshotTime` identical across all offsets; stop/quarantine the walk if the provider returns a changed snapshot. Stop Statistics if its cursor repeats or moves backwards.
-- Do not automatically retry 429/timeout errors until Retry-After-aware behavior is explicitly implemented. Save the cursor and pause; let the operator rerun the same command.
+- In `wbops wb-collect`, retry only HTTP 429 and 5xx (three total attempts maximum); parse `Retry-After`, enforce the documented token/method interval before every attempt, and persist the next retry deadline with the cursor. Do not retry timeouts, transport failures or other 4xx responses automatically.
 - The WB adapter and `wbops wb-collect` must not add order edits, supplies, pricing writes, campaign changes or other seller-side effects.
 - A stock balance is verifiable only when the source manifest confirms complete movements for the matching SKU/warehouse/time scope. If source coverage is incomplete, preserve `not_verifiable`; never infer a confirmed discrepancy from snapshots and sales alone.
 - Reconciliation uses the documented movement equation. Keep sales, returns, receipts, transfers and write-offs distinct.
