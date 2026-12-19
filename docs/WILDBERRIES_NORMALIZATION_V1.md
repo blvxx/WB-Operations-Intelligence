@@ -75,7 +75,7 @@ Boolean flags such as `isCancel`, `isSupply` and `isRealization` are stored as s
 
 ### Stock landing boundary
 
-`wb_source_landing_rows.quantity_available` is a typed column name for source provenance only: the source field is `quantity` and it is not mapped to `stock_snapshots.on_hand`. For WB warehouse reports, `inWayToClient` and `inWayFromClient` are stored separately. For seller warehouse reports, only fields actually returned by that endpoint are populated. `warehouseId` is retained as a provider identifier; negative WB aggregate identifiers are allowed for the WB endpoint and must not be confused with seller warehouse IDs. `warehouseName` and `regionName` remain labels, not canonical warehouse keys.
+`wb_source_landing_rows.source_quantity` is a typed column name for source provenance only: the source field is `quantity` and it is not mapped to `stock_snapshots.on_hand`. For WB warehouse reports, `inWayToClient` and `inWayFromClient` are stored separately. For seller warehouse reports, only fields actually returned by that endpoint are populated. `warehouseId` is retained as a provider identifier; negative WB aggregate identifiers are allowed for the WB endpoint and must not be confused with seller warehouse IDs. `warehouseName` and `regionName` remain labels, not canonical warehouse keys.
 
 Each row is `validated` only when required identifiers, timestamps or metrics and known field types are valid. Invalid/missing required values and invalid optional field types are `quarantined`; the original row stays in `raw_item_json`. Unknown fields are never dropped. This projection does not write canonical orders, sales, stock snapshots, movements, KPIs or reconciliation.
 
