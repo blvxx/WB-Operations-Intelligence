@@ -9,7 +9,8 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -27,9 +28,17 @@ MAX_ORDER_FEED_BRANDS = 50
 class WildberriesAPIError(RuntimeError):
     """Sanitized API error that never includes request headers or the seller token."""
 
-    def __init__(self, status_code: int | None, endpoint: str, reason: str) -> None:
+    def __init__(
+        self,
+        status_code: int | None,
+        endpoint: str,
+        reason: str,
+        *,
+        retry_after_seconds: float | None = None,
+    ) -> None:
         self.status_code = status_code
         self.endpoint = endpoint
+        self.retry_after_seconds = retry_after_seconds
         super().__init__(f"Wildberries API request failed for {endpoint}: {reason}")
 
 
@@ -58,6 +67,35 @@ class OrderFeedPage:
     currency: str
     next_offset: int | None
     request: dict[str, Any]
+
+
+def _parse_retry_after(
+    value: str | None,
+    *,
+    now: datetime | None = None,
+) -> float | None:
+    """Parse Retry-After as delta-seconds or an HTTP date; never return a negative delay."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+
+    raw = value.strip()
+    try:
+        seconds = float(raw)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if retry_at.tzinfo is None or retry_at.utcoffset() is None:
+            retry_at = retry_at.replace(tzinfo=UTC)
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        seconds = (retry_at.astimezone(UTC) - current.astimezone(UTC)).total_seconds()
+
+    if not math.isfinite(seconds):
+        return None
+    return max(0.0, seconds)
 
 
 class WildberriesClient:
@@ -132,7 +170,17 @@ class WildberriesClient:
                 429: "rate limit exceeded; wait for the documented interval",
             }
             reason = reasons.get(response.status_code, f"HTTP {response.status_code}")
-            raise WildberriesAPIError(response.status_code, endpoint, reason)
+            retry_after = (
+                _parse_retry_after(response.headers.get("Retry-After"))
+                if response.status_code == 429 or 500 <= response.status_code <= 599
+                else None
+            )
+            raise WildberriesAPIError(
+                response.status_code,
+                endpoint,
+                reason,
+                retry_after_seconds=retry_after,
+            )
 
         try:
             payload = response.json()
@@ -282,7 +330,8 @@ class WildberriesClient:
         """Fetch one Order Feed page; callers must reuse snapshot_time across a page walk.
 
         Wildberries selects rows by current-status time and exposes a 31-day window.
-        The method intentionally does not auto-paginate or retry rate-limited requests.
+        The method fetches one page only. The resumable collector owns bounded retries
+        and token-specific pacing; direct one-page calls surface retryable errors.
         """
         start_value, start_dt = self._validate_offset_datetime(start, "start")
         end_value, end_dt = self._validate_offset_datetime(end, "end")
