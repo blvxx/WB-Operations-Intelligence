@@ -41,7 +41,7 @@ source_col.metric("Канонический набор", canonical_label)
 staging_col.metric(
     "Raw API staging",
     f"{raw_staging['page_count']} страниц",
-    help="Исходные API-страницы сохранены отдельно и ещё не нормализованы.",
+    help="Raw-страницы сохраняются отдельно. Для typed landing используй stage-wb с --account-scope; канонические KPI не изменяются.",
 )
 normalization_col.metric("Нормализация WB", normalization_label)
 st.caption(
@@ -55,6 +55,7 @@ source_rows = [
         "Источник": item["label"],
         "Страниц": item["page_count"],
         "Raw-записей": item["record_count"],
+        "Типизированных страниц": item["landing_page_count"],
         "Типизированных записей": item["landing_record_count"],
         "Проверено": item["landing_validated_count"],
         "Карантин": item["landing_quarantined_count"],
