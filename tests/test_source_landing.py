@@ -330,3 +330,49 @@ def test_staging_summary_exposes_typed_counts_without_source_identifiers(tmp_pat
     rendered = json.dumps(summary)
     assert "private-srid" not in rendered
     assert "S-private" not in rendered
+
+
+
+def test_source_status_exposes_typed_landings_and_quarantine_without_identifiers(tmp_path):
+    from wbops.source_status import get_source_status
+
+    database = tmp_path / "wbops.db"
+    exports = [
+        (
+            "wildberries_statistics_sales",
+            [statistics_item("wildberries_statistics_sales", srid="secret-srid")],
+        ),
+        (
+            "wildberries_analytics_wb_warehouses",
+            [stock_item("wildberries_analytics_wb_warehouses")],
+        ),
+    ]
+    for index, (source, items) in enumerate(exports):
+        export = tmp_path / f"source-{index}.json"
+        write_export(export, export_payload(source, items))
+        stage_wb_export(export, database, account_scope="seller-main")
+
+    result = get_source_status(database)
+    landings = result["raw_api_staging"]["typed_source_landings"]
+    stats = next(
+        item for item in result["raw_api_staging"]["sources"]
+        if item["source"] == "wildberries_statistics_sales"
+    )
+    stocks = next(
+        item for item in result["raw_api_staging"]["sources"]
+        if item["source"] == "wildberries_analytics_wb_warehouses"
+    )
+
+    assert landings["wildberries_statistics_sales"]["validated_count"] == 1
+    assert landings["wildberries_analytics_wb_warehouses"]["validated_count"] == 1
+    assert stats["status"] == "typed_source_landing"
+    assert stats["landing_page_count"] == 1
+    assert stocks["status"] == "typed_source_landing"
+    assert stocks["landing_record_count"] == 1
+    assert result["normalization"]["implementation_state"] == "not_implemented"
+    assert result["normalization"]["source_landing_state"] == "partial"
+    assert set(result["normalization"]["source_landing_sources"]) == {
+        "wildberries_statistics_sales",
+        "wildberries_analytics_wb_warehouses",
+    }
+    assert "secret-srid" not in json.dumps(result)
