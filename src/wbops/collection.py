@@ -6,9 +6,10 @@ import hashlib
 import json
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from wbops.db import connect, init_db
 from wbops.order_feed_staging import ACCOUNT_SCOPE_RE
@@ -347,10 +348,6 @@ def collect_wildberries_pages(
         "wildberries_statistics_sales",
     }
     is_order_feed = source == "wildberries_analytics_order_feed"
-    is_stock = source in {
-        "wildberries_analytics_wb_warehouses",
-        "wildberries_analytics_seller_warehouses",
-    }
 
     if is_statistics:
         if not isinstance(date_from, str) or not date_from.strip():
