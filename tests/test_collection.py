@@ -405,3 +405,80 @@ def test_collection_rejects_bad_scope_and_page_limit_before_network(tmp_path):
             max_pages=0,
         )
     assert client.calls == []
+
+
+
+def test_replayed_page_after_crash_is_not_counted_twice(tmp_path, monkeypatch):
+    import wbops.collection as collection
+
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    next_cursor = "2026-12-18T12:00:00"
+    page = CursorPage(
+        items=[stats_order("crash-safe-order")],
+        next_date_from=next_cursor,
+    )
+    client.order_pages = {initial: page}
+    clock = FakeClock()
+    original_save = collection._save_state
+    interrupted = False
+
+    def interrupt_after_page_record(*args, **kwargs):
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            raise KeyboardInterrupt("simulated process termination")
+        return original_save(*args, **kwargs)
+
+    monkeypatch.setattr(collection, "_save_state", interrupt_after_page_record)
+    with pytest.raises(KeyboardInterrupt):
+        collect_wildberries_pages(
+            client,
+            source="wildberries_statistics_orders",
+            account_scope="seller-main",
+            token_type="personal",
+            db_path=database,
+            date_from=initial,
+            max_pages=1,
+            sleep_fn=clock.sleep,
+            now_fn=clock.now,
+        )
+
+    with connect(database) as connection:
+        recorded_pages = connection.execute(
+            "SELECT COUNT(*) FROM wb_collection_pages"
+        ).fetchone()[0]
+        cursor = connection.execute(
+            "SELECT cursor_json FROM wb_collection_cursors"
+        ).fetchone()[0]
+    assert recorded_pages == 1
+    assert json.loads(cursor) == {"date_from": initial, "flag": 0}
+
+    monkeypatch.setattr(collection, "_save_state", original_save)
+    replayed = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert replayed["status"] == "limit_reached"
+    assert replayed["page_count"] == 1
+    assert replayed["record_count"] == 1
+    assert client.calls == [("orders", initial), ("orders", initial)]
+    assert clock.sleeps == [60]
+    with connect(database) as connection:
+        recorded_pages = connection.execute(
+            "SELECT COUNT(*) FROM wb_collection_pages"
+        ).fetchone()[0]
+        raw_pages = connection.execute(
+            "SELECT COUNT(*) FROM api_staging_pages"
+        ).fetchone()[0]
+    assert recorded_pages == 1
+    assert raw_pages == 1
