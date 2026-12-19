@@ -24,11 +24,12 @@
 
 ## P2 — bounded API collection
 
-- [ ] Implement pagination/cursor handling with explicit maximum page limits.
-- [ ] Respect documented rate limits, timeouts and retry-after behavior.
-- [ ] Persist source cursor/request window and fetched-at UTC timestamps.
-- [ ] Make repeated sync idempotent and safe after interruption.
-- [ ] Keep API calls read-only and tests fixture/mock based by default.
+- [x] Implement serial pagination/cursor handling for Statistics orders/sales, Order Feed and both stock reports, with a 1–500 page budget per invocation.
+- [x] Respect documented static request intervals by token category; the collector stores request-start timestamps before network I/O and waits only for the remaining interval after resume.
+- [x] Persist source/account/query window, cursor, last request/fetch time and raw page checksum. A page journal makes a replay safe if the process stops after raw staging but before cursor update.
+- [x] Pause on API failures, resume from the last confirmed cursor, and detect backward/repeated cursors or changed Order Feed snapshots.
+- [ ] Add Retry-After-aware automatic retries/backoff. Current behavior is deliberately no-auto-retry; operators rerun the same command after the documented interval.
+- [x] Keep API calls read-only and tests fixture/mock based by default.
 
 ## P3 — operational analytics quality
 
