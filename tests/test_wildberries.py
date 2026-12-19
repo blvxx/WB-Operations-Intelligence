@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 
 import httpx
 import pytest
@@ -8,6 +10,7 @@ import pytest
 from wbops.providers.wildberries import (
     WildberriesAPIError,
     WildberriesClient,
+    _parse_retry_after,
 )
 
 
@@ -318,3 +321,33 @@ def test_order_feed_rejects_malformed_success_response(payload):
             client.fetch_order_feed_page(
                 "2026-12-17T00:00:00+03:00", "2026-12-18T00:00:00+03:00"
             )
+
+
+
+def test_429_error_exposes_retry_after_seconds_without_response_body_or_token():
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            text="private provider details",
+            headers={"Retry-After": "37"},
+        )
+
+    token = "do-not-leak-token"
+    with WildberriesClient(token, transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(WildberriesAPIError) as error:
+            client.fetch_orders_page("2026-12-17")
+
+    assert error.value.status_code == 429
+    assert error.value.retry_after_seconds == 37
+    assert token not in str(error.value)
+    assert "private provider details" not in str(error.value)
+
+
+def test_parse_retry_after_supports_http_date_and_past_deadlines():
+    now = datetime(2026, 12, 19, 8, 0, tzinfo=UTC)
+    future = format_datetime(now + timedelta(seconds=90), usegmt=True)
+    past = format_datetime(now - timedelta(seconds=30), usegmt=True)
+
+    assert _parse_retry_after(future, now=now) == 90
+    assert _parse_retry_after(past, now=now) == 0
+    assert _parse_retry_after("not-an-http-date", now=now) is None
