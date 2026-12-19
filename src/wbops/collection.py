@@ -892,8 +892,128 @@ def collect_wildberries_pages(
     }
 
 
-def get_collection_summary(db_path: str | Path | None = None) -> dict[str, Any]:
-    """Return aggregate collection counts only; omit queries, cursors and account aliases."""
+DEFAULT_STALE_AFTER_SECONDS = 24 * 60 * 60
+RUNNING_STALE_AFTER_SECONDS = 15 * 60
+
+
+def _parse_aware_timestamp(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+def _latest_run_health(
+    row: Any,
+    *,
+    now: datetime,
+    stale_after_seconds: int,
+    running_stale_after_seconds: int,
+) -> dict[str, Any]:
+    last_fetched_at = row["last_fetched_at"]
+    fetched_at = _parse_aware_timestamp(last_fetched_at)
+    updated_at = _parse_aware_timestamp(row["updated_at"])
+    age_seconds = (
+        max(0, int((now - fetched_at).total_seconds()))
+        if fetched_at is not None and fetched_at <= now
+        else None
+    )
+    freshness = (
+        "unknown"
+        if fetched_at is None or fetched_at > now
+        else "stale"
+        if age_seconds is not None and age_seconds > stale_after_seconds
+        else "fresh"
+    )
+    status = row["status"]
+    warning_codes: list[str] = []
+    health_status = "unknown"
+
+    if status == "limit_reached":
+        health_status = "partial"
+        warning_codes.append("page_budget_reached")
+    elif status == "paused":
+        health_status = "paused"
+        warning_codes.append("collection_paused")
+    elif status == "cursor_stalled":
+        health_status = "stalled"
+        warning_codes.append("cursor_stalled")
+    elif status == "in_progress":
+        updated_age = (
+            max(0, int((now - updated_at).total_seconds()))
+            if updated_at is not None and updated_at <= now
+            else 0
+        )
+        if updated_age > running_stale_after_seconds:
+            health_status = "interrupted"
+            warning_codes.append("collection_may_be_interrupted")
+        else:
+            health_status = "in_progress"
+            warning_codes.append("collection_in_progress")
+    elif status == "complete":
+        if freshness == "stale":
+            health_status = "stale"
+            warning_codes.append("stale_data")
+        elif freshness == "fresh":
+            health_status = "healthy"
+        else:
+            health_status = "unknown"
+            warning_codes.append("no_successful_fetch_timestamp")
+
+    if fetched_at is not None and fetched_at > now:
+        warning_codes.append("fetch_timestamp_in_future")
+
+    return {
+        "source": row["source"],
+        "status": status,
+        "health_status": health_status,
+        "freshness_status": freshness,
+        "last_fetched_at": last_fetched_at,
+        "run_updated_at": row["updated_at"],
+        "age_seconds": age_seconds,
+        "freshness_threshold_seconds": stale_after_seconds,
+        "page_count": int(row["page_count"]),
+        "record_count": int(row["record_count"]),
+        "has_more_pages": bool(row["cursor_json"]),
+        "warning_codes": warning_codes,
+    }
+
+
+def get_collection_summary(
+    db_path: str | Path | None = None,
+    *,
+    now: datetime | None = None,
+    stale_after_seconds: int = DEFAULT_STALE_AFTER_SECONDS,
+    running_stale_after_seconds: int = RUNNING_STALE_AFTER_SECONDS,
+) -> dict[str, Any]:
+    """Return aggregate collection status and freshness, without query/account identifiers.
+
+    The 24-hour freshness threshold is an operational warning heuristic, not a
+    Wildberries SLA. A bounded page walk is healthy only when its exact query
+    completed; limit-reached and paused runs remain visibly partial.
+    """
+    if (
+        isinstance(stale_after_seconds, bool)
+        or not isinstance(stale_after_seconds, int)
+        or stale_after_seconds <= 0
+    ):
+        raise ValueError("stale_after_seconds must be a positive integer")
+    if (
+        isinstance(running_stale_after_seconds, bool)
+        or not isinstance(running_stale_after_seconds, int)
+        or running_stale_after_seconds <= 0
+    ):
+        raise ValueError("running_stale_after_seconds must be a positive integer")
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    current = current.astimezone(UTC)
+
     _create_schema(db_path)
     with connect(db_path) as connection:
         totals = connection.execute(
@@ -915,8 +1035,56 @@ def get_collection_summary(db_path: str | Path | None = None) -> dict[str, Any]:
             ORDER BY c.source, c.status
             """
         ).fetchall()
+        latest_rows = connection.execute(
+            """
+            SELECT c.source, c.status, c.cursor_json, c.updated_at,
+                   COALESCE(p.page_count, 0) AS page_count,
+                   COALESCE(p.record_count, 0) AS record_count,
+                   p.last_fetched_at
+            FROM wb_collection_cursors c
+            LEFT JOIN (
+                SELECT source, account_scope, query_sha256,
+                       COUNT(*) AS page_count,
+                       COALESCE(SUM(row_count), 0) AS record_count,
+                       MAX(fetched_at) AS last_fetched_at
+                FROM wb_collection_pages
+                GROUP BY source, account_scope, query_sha256
+            ) p
+              ON p.source = c.source
+             AND p.account_scope = c.account_scope
+             AND p.query_sha256 = c.query_sha256
+            ORDER BY c.source, c.updated_at DESC, c.created_at DESC,
+                     c.query_sha256 DESC, c.account_scope DESC
+            """
+        ).fetchall()
+
+    latest_by_source: list[dict[str, Any]] = []
+    seen_sources: set[str] = set()
+    for row in latest_rows:
+        if row["source"] in seen_sources:
+            continue
+        seen_sources.add(row["source"])
+        latest_by_source.append(
+            _latest_run_health(
+                row,
+                now=current,
+                stale_after_seconds=stale_after_seconds,
+                running_stale_after_seconds=running_stale_after_seconds,
+            )
+        )
+
+    warning_count = sum(bool(item["warning_codes"]) for item in latest_by_source)
     return {
         "run_count": int(totals["run_count"]),
+        "warning_count": warning_count,
+        "freshness_policy": {
+            "stale_after_seconds": stale_after_seconds,
+            "running_stale_after_seconds": running_stale_after_seconds,
+            "description": (
+                "Operational heuristic only; not a Wildberries refresh SLA. "
+                "Freshness is based on the last successfully staged page."
+            ),
+        },
         "by_source": [
             {
                 "source": row["source"],
@@ -928,4 +1096,5 @@ def get_collection_summary(db_path: str | Path | None = None) -> dict[str, Any]:
             }
             for row in rows
         ],
+        "latest_by_source": latest_by_source,
     }
