@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS wb_source_landing_rows (
     warehouse_name TEXT,
     warehouse_type TEXT,
     region_name TEXT,
-    quantity_available INTEGER CHECK (quantity_available >= 0 OR quantity_available IS NULL),
+    source_quantity INTEGER CHECK (source_quantity >= 0 OR source_quantity IS NULL),
     in_way_to_client INTEGER CHECK (in_way_to_client >= 0 OR in_way_to_client IS NULL),
     in_way_from_client INTEGER CHECK (in_way_from_client >= 0 OR in_way_from_client IS NULL),
     money_fields_json TEXT NOT NULL,
@@ -266,7 +266,7 @@ def _prepare_statistics_row(
         "warehouse_name": warehouse_name,
         "warehouse_type": warehouse_type,
         "region_name": region_name,
-        "quantity_available": None,
+        "source_quantity": None,
         "in_way_to_client": None,
         "in_way_from_client": None,
         "money_fields_json": money_fields_json,
@@ -301,8 +301,8 @@ def _prepare_stock_row(
         errors.append("regionName:missing_or_invalid")
         region_name = None
 
-    quantity_available = _optional_integer(item, "quantity", errors)
-    if quantity_available is None and "quantity" not in item:
+    source_quantity = _optional_integer(item, "quantity", errors)
+    if source_quantity is None and "quantity" not in item:
         errors.append("quantity:missing_or_invalid")
     in_way_to_client = _optional_integer(item, "inWayToClient", errors)
     in_way_from_client = _optional_integer(item, "inWayFromClient", errors)
@@ -325,7 +325,7 @@ def _prepare_stock_row(
         "warehouse_name": warehouse_name,
         "warehouse_type": None,
         "region_name": region_name,
-        "quantity_available": quantity_available,
+        "source_quantity": source_quantity,
         "in_way_to_client": in_way_to_client,
         "in_way_from_client": in_way_from_client,
         "money_fields_json": "{}",
@@ -416,7 +416,7 @@ def persist_source_landing(
                 nm_id, chrt_id, supplier_article, barcode, provider_date,
                 last_change_date, cancel_date, is_cancel, is_supply, is_realization,
                 warehouse_id, warehouse_name, warehouse_type, region_name,
-                quantity_available, in_way_to_client, in_way_from_client,
+                source_quantity, in_way_to_client, in_way_from_client,
                 money_fields_json, validation_state, validation_errors_json, raw_item_json
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
@@ -441,7 +441,7 @@ def persist_source_landing(
                 row["warehouse_name"],
                 row["warehouse_type"],
                 row["region_name"],
-                row["quantity_available"],
+                row["source_quantity"],
                 row["in_way_to_client"],
                 row["in_way_from_client"],
                 row["money_fields_json"],
