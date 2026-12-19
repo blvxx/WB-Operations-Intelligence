@@ -32,7 +32,7 @@ canonical_label = (
     "Набор загружен" if canonical["status"] == "normalized" else "Данные отсутствуют"
 )
 normalization_label = (
-    f"Спецификация v{normalization['contract_version']} · реализация не включена"
+    f"Спецификация v{normalization['contract_version']} · канонический mapper не включён · source landing: {normalization['source_landing_state']}"
     if normalization["implementation_state"] == "not_implemented"
     else normalization["implementation_state"]
 )
@@ -55,9 +55,14 @@ source_rows = [
         "Источник": item["label"],
         "Страниц": item["page_count"],
         "Raw-записей": item["record_count"],
+        "Типизированных записей": item["landing_record_count"],
+        "Проверено": item["landing_validated_count"],
+        "Карантин": item["landing_quarantined_count"],
         "Последнее получение": item["last_fetched_at"] or "—",
         "Состояние": (
-            "Сохранено, не нормализовано"
+            "Типизировано, но не канонизировано"
+            if item["status"] == "typed_source_landing"
+            else "Сохранено, не нормализовано"
             if item["status"] == "staged_not_normalized"
             else "Нет загруженных страниц"
         ),
@@ -82,8 +87,8 @@ with st.expander("Детализация источников и канонич�
         hide_index=True,
     )
     st.caption(
-        "Raw API staging не считается нормализованным набором. "
-        "Контракт v1 описывает правила и блокировки, но автоматический mapper ещё не реализован."
+        "Raw API staging и типизированный Order Feed landing не считаются каноническими данными. "
+        "Order Feed landing сохраняет исходные поля и карантин; автоматический mapper в продажи/заказы/остатки ещё не реализован."
     )
 
 if canonical["origin"] == "synthetic_demo":
