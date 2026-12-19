@@ -6,7 +6,7 @@
 
 WB Operations Intelligence turns normalized orders, sales, returns, stock snapshots and inventory movements into transparent operational metrics, stock-risk signals and a verifiable inventory reconciliation report.
 
-> **Current status: runnable local MVP / synthetic demo + transactional CSV import + read-only Wildberries API exports + checksum-addressed raw API staging in SQLite.** Raw provider pages can be staged locally with provenance and duplicate detection; mapping them into the canonical sales, orders and stock tables and scheduled API synchronization are not implemented yet. Demo records are synthetic. Do not treat demo values as marketplace facts.
+> **Current status: runnable local MVP / synthetic demo + transactional CSV import + read-only Wildberries API exports + checksum-addressed raw API staging + a typed Order Feed landing layer in SQLite.** Order Feed rows are stored in account-scoped source tables with snapshot, currency and row-validation provenance. This landing layer is not canonical order or sales data; the remaining Statistics and stock feeds are still raw-only, and scheduled API synchronization is not implemented. Demo records are synthetic. Do not treat demo values as marketplace facts.
 
 [![CI](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/blvxx/WB-Operations-Intelligence/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -27,6 +27,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
 - Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
 - `wbops staging` lists staged-page metadata by source (request parameters, fetch/import times, row count and SHA-256) without printing raw order, sales or stock records.
+- Order Feed pages can additionally be landed into `wb_order_feed_snapshots` and `wb_order_feed_items` with an explicit non-secret account scope. Provider status values and money remain source-native; unknown statuses and malformed required fields are quarantined while the raw page is preserved.
 - The dashboard and `GET /api/v1/source-status` distinguish synthetic data, CSV imports, raw API staging, normalized canonical tables and missing data.
 - Bounded schema-drift diagnostics compare observed raw API field names and JSON types with the documented source contract; no raw values are returned.
 - Account-scoped product / warehouse identifier registries preserve provider IDs without conflating seller articles, NM IDs, size IDs, barcodes or warehouse display names.
@@ -134,7 +135,15 @@ Both containers use the same local `./data` volume. The API is read-only in this
 
 A first read-only adapter is now included. It reads `WB_API_TOKEN` from the local environment and can fetch one page of Statistics orders, Statistics sales/returns, current WB-warehouse stock, or current seller-warehouse stock. Raw pages can be printed or exported locally as JSON.
 
-See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does not normalize pages into the canonical analytics tables. To preserve an exported page for investigation, run `wbops stage-wb --input data/wb-sales.json`; repeated imports are deduplicated by checksum. `wbops status` and `GET /api/v1/source-staging` expose aggregate staging counts only; `GET /api/v1/source-status` reports canonical origin and whether provider pages remain raw or have been normalized. The staging layer is covered by dedicated validation and idempotency tests. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
+See [Wildberries API setup, token scopes, rate limits and data boundaries](docs/WILDBERRIES_API.md). The adapter does not normalize pages into the canonical analytics tables.
+
+Order Feed has a separate typed landing command. The account scope is a stable local alias, not a seller ID or API token:
+
+```bash
+wbops stage-wb --input data/wb-order-feed.json --account-scope seller-main
+```
+
+The command reports validated and quarantined row counts. It preserves the exact provider lifecycle status, response currency, snapshot time, source period, identifiers and original item JSON. It does not write to canonical `orders`, `sales`, stock or reconciliation tables. To preserve an exported page for investigation, run `wbops stage-wb --input data/wb-sales.json`; repeated imports are deduplicated by checksum. `wbops status` and `GET /api/v1/source-staging` expose aggregate staging counts only; `GET /api/v1/source-status` reports canonical origin and whether provider pages remain raw or have been normalized. The staging layer is covered by dedicated validation and idempotency tests. Main Reports are operational / preliminary data and must not be used as final accounting totals. Physical stock reconciliation still requires complete movement data.
 
 ## External identifier registry
 
