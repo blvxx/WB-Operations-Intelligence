@@ -1,14 +1,14 @@
 # Wildberries normalization contract v1.0.0
 
 **Status:** specification only — no provider page is normalized into canonical business tables yet.  
-**Reviewed:** 2026-12-18  
+**Reviewed:** 2026-12-19  
 **Machine-readable definition:** [contracts/wildberries-normalization-v1.json](../contracts/wildberries-normalization-v1.json)
 
 ## Purpose
 
 This contract defines the boundary between checksum-addressed raw Wildberries API pages and the project's canonical sales, orders and stock tables. It does not claim that provider field names or semantics are interchangeable with the internal CSV contract.
 
-The contract intentionally marks all four currently staged endpoint families as **blocked for automatic normalization**. That is a deliberate data-quality rule, not an unfinished green checkbox. A page may be safely preserved in raw staging while still being unsuitable for a canonical KPI.
+The contract intentionally marks all four currently staged endpoint families as **blocked for canonical business normalization**. A separate typed source landing now exists for all four endpoint families plus Order Feed; it validates source-native fields and quarantines malformed rows, but it does not populate canonical KPI tables. A page may be safely preserved and structurally typed while still being unsuitable for a canonical metric.
 
 ## Status vocabulary
 
@@ -49,6 +49,36 @@ None of these values may be copied into `stock_snapshots.on_hand`. The canonical
 
 `POST /api/analytics/v1/stocks-report/seller-warehouses` returns one row per item size and seller warehouse. The response includes item, size and warehouse identifiers and a `quantity` value. The current model still needs an explicit effective-snapshot policy, product and warehouse crosswalks, and confirmation of how the seller-warehouse quantity should be represented before it can populate physical on-hand snapshots.
 
+## Typed source landing (not canonical normalization)
+
+The source landing layer is deliberately distinct from the mapping contract above:
+
+- `wb_source_landing_pages` records page checksum, account scope, source, fetch time, row count, validation counts and landing-contract version.
+- `wb_source_landing_rows` stores typed provider fields, row validation state and the complete original item JSON.
+- Order Feed uses `wb_order_feed_snapshots` and `wb_order_feed_items` because its response-level snapshot and currency are part of the page identity.
+
+For Statistics and stock exports, pass an explicit non-secret account alias to opt into typed landing:
+
+```bash
+wbops stage-wb --input data/wb-orders.json --account-scope seller-main
+wbops stage-wb --input data/wb-sales.json --account-scope seller-main
+wbops stage-wb --input data/wb-stocks.json --account-scope seller-main
+```
+
+Order Feed always requires `--account-scope`. Without the flag, the four legacy Statistics/stock sources remain raw-only. Repeated pages are idempotent on page checksum and account scope. Validation results are aggregate-only in status endpoints and the dashboard; provider identifiers and raw rows are not exposed there.
+
+### Statistics landing boundary
+
+The typed projection keeps `srid` and `saleID` in separate columns, keeps seller article, `nmId` and barcode as distinct identifiers, and retains `date` / `lastChangeDate` as source strings. The Main Reports methods document these date/time values as Moscow time (UTC+03:00); the landing preserves the original strings and does not infer a timezone conversion beyond the documented source context.
+
+Boolean flags such as `isCancel`, `isSupply` and `isRealization` are stored as source attributes. `isCancel` is not converted into a canonical lifecycle status. Numeric financial fields are kept together as provider-native JSON with no inferred currency. In particular, `forPay` and `priceWithDisc` must not be used as final accounting values. Return direction is not inferred from `saleID` prefixes.
+
+### Stock landing boundary
+
+`wb_source_landing_rows.quantity_available` is a typed column name for source provenance only: the source field is `quantity` and it is not mapped to `stock_snapshots.on_hand`. For WB warehouse reports, `inWayToClient` and `inWayFromClient` are stored separately. For seller warehouse reports, only fields actually returned by that endpoint are populated. `warehouseId` is retained as a provider identifier; negative WB aggregate identifiers are allowed for the WB endpoint and must not be confused with seller warehouse IDs. `warehouseName` and `regionName` remain labels, not canonical warehouse keys.
+
+Each row is `validated` only when required identifiers, timestamps or metrics and known field types are valid. Invalid/missing required values and invalid optional field types are `quarantined`; the original row stays in `raw_item_json`. Unknown fields are never dropped. This projection does not write canonical orders, sales, stock snapshots, movements, KPIs or reconciliation.
+
 ## Canonical mapping gates
 
 Normalization remains blocked until all these conditions are met:
@@ -71,6 +101,8 @@ Normalization remains blocked until all these conditions are met:
 
 ## Official references
 
-- [WB API — Main Reports](https://dev.wildberries.ru/en/docs/openapi/reports): endpoints, row grain, 80,000-row cursor limit, retention, preliminary status and price caveats.
+- [WB API — Main Reports](https://dev.wildberries.ru/en/docs/openapi/reports): endpoints, row grain, Moscow-time cursor fields, 80,000-row cursor limit, retention, preliminary status and price caveats.
+- [WB API — Analytics and Stocks Report](https://dev.wildberries.ru/en/docs/openapi/analytics): current WB/seller warehouse inventory response fields, update frequency, pagination and token access.
 - [WB API — Inventory history](https://dev.wildberries.ru/en/knowledge-base/articles/019ef14c-c72d-717a-9fc2-b0b2f361dc80/inventory-history): quantity semantics, current-day scope, warehouse grouping and refresh characteristics.
+- [WB API — Where to find data in WB API analytics and reports](https://dev.wildberries.ru/en/knowledge-base/articles/01a1fb6d-7f3e-7ccc-ad39-bf4794eafc37/where-to-find-data-in-wb-api-analytics-and-reports): separation of operational reports and final accounting documents.
 - [WB API — Order Feed migration announcement](https://dev.wildberries.ru/en/forum/topics/2497/rn-order-feed-in-wb-api): legacy endpoints continue to work but are planned for future deactivation; Order Feed is the announced replacement.
