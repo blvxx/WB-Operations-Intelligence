@@ -69,7 +69,7 @@ The account scope is a required non-secret alias (1–64 letters, digits, dot, u
 
 A row is marked `validated` only when its required identifiers, timezone-aware timestamps and known provider status are structurally valid. Unknown status values, missing/invalid required identifiers or timestamps, invalid optional field types and invalid `sellerPrice` types are marked `quarantined`; the original row remains preserved. Unknown provider fields are retained in `raw_item_json`. No provider status is collapsed into the canonical order-status enum, and `sellerPrice` is never treated as settlement revenue.
 
-The landing is idempotent on `(page_sha256, account_scope, row_index)`. It does not update canonical `orders`, `sales`, stock, KPIs or reconciliation. This is a typed source landing layer, not canonical business normalization.
+The landing is idempotent on `(page_sha256, account_scope, row_index)`. The CLI result, `wbops status`, `GET /api/v1/source-staging`, `GET /api/v1/source-status` and the dashboard expose aggregate snapshot/row/validated/quarantined counts only; they never expose `srid`, provider IDs or raw items. It does not update canonical `orders`, `sales`, stock, KPIs or reconciliation. This is a typed source landing layer, not canonical business normalization.
 
 ## Why normalization remains blocked
 
