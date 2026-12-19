@@ -63,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     stage_parser.add_argument("--input", required=True, help="JSON file written by a wb-* command")
     stage_parser.add_argument(
         "--account-scope",
-        help="Required for Order Feed typed landing; use a stable non-secret alias such as seller-main",
+        help="Required for Order Feed; enables typed Statistics/stock landing too. Use a non-secret alias such as seller-main.",
     )
     staging_parser = subparsers.add_parser(
         "staging", help="Inspect metadata for locally staged Wildberries pages"
