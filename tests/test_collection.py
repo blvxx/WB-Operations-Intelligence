@@ -682,3 +682,124 @@ def test_collection_retries_server_error_without_bypassing_static_token_pacing(t
     assert result["status"] == "complete"
     assert client.calls == [("orders", initial), ("orders", initial)]
     assert clock.sleeps == [1, 59]
+
+
+
+def test_collection_summary_flags_stale_completed_sync(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    client.order_pages[initial] = CursorPage(items=[], next_date_from=None)
+    clock = FakeClock()
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-private-alias",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+    assert result["status"] == "complete"
+
+    summary = get_collection_summary(
+        database,
+        now=clock.now() + timedelta(hours=25),
+    )
+    latest = summary["latest_by_source"][0]
+
+    assert latest["health_status"] == "stale"
+    assert latest["freshness_status"] == "stale"
+    assert latest["warning_codes"] == ["stale_data"]
+    assert latest["age_seconds"] == 25 * 60 * 60
+    assert summary["warning_count"] == 1
+    rendered = json.dumps(summary)
+    assert "seller-private-alias" not in rendered
+    assert initial not in rendered
+
+
+def test_collection_summary_marks_page_budget_as_partial(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    next_cursor = "2026-12-18T12:00:00"
+    client.order_pages[initial] = CursorPage(
+        items=[stats_order("partial-page-order")],
+        next_date_from=next_cursor,
+    )
+    clock = FakeClock()
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+    summary = get_collection_summary(database, now=clock.now())
+    latest = summary["latest_by_source"][0]
+
+    assert result["status"] == "limit_reached"
+    assert latest["status"] == "limit_reached"
+    assert latest["health_status"] == "partial"
+    assert latest["freshness_status"] == "fresh"
+    assert latest["has_more_pages"] is True
+    assert latest["warning_codes"] == ["page_budget_reached"]
+
+
+def test_collection_summary_marks_old_in_progress_run_as_interrupted(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    next_cursor = "2026-12-18T12:00:00"
+    client.order_pages[initial] = CursorPage(
+        items=[stats_order("interrupted-page-order")],
+        next_date_from=next_cursor,
+    )
+    clock = FakeClock()
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt("simulated stop")
+
+    import wbops.collection as collection
+
+    original_save = collection._save_state
+
+    def interrupt_after_record(*args, **kwargs):
+        if kwargs.get("status") == "limit_reached":
+            raise KeyboardInterrupt("simulated stop after page")
+        return original_save(*args, **kwargs)
+
+    # The page is recorded before the cursor checkpoint, leaving a recoverable
+    # in-progress journal just as it would be after an abrupt process stop.
+    from unittest.mock import patch
+
+    with patch("wbops.collection._save_state", side_effect=interrupt_after_record):
+        with pytest.raises(KeyboardInterrupt):
+            collect_wildberries_pages(
+                client,
+                source="wildberries_statistics_orders",
+                account_scope="seller-main",
+                token_type="personal",
+                db_path=database,
+                date_from=initial,
+                max_pages=1,
+                sleep_fn=clock.sleep,
+                now_fn=clock.now,
+            )
+
+    summary = get_collection_summary(
+        database,
+        now=datetime.now(UTC) + timedelta(minutes=20),
+    )
+    latest = summary["latest_by_source"][0]
+    assert latest["status"] == "in_progress"
+    assert latest["health_status"] == "interrupted"
+    assert latest["warning_codes"] == ["collection_may_be_interrupted"]
