@@ -16,6 +16,7 @@ Read this guide before editing code. This is a local-first marketplace operation
 - `src/wbops/staging.py`: immutable raw API page staging, credential checks, source fingerprints and metadata listing.
 - `src/wbops/order_feed_staging.py`: account-scoped typed Order Feed landing and quarantine; this is source staging only and must not write canonical business tables.
 - `src/wbops/source_landing.py`: typed source landing for Statistics orders/sales and WB/seller stock reports; preserves provider-native field meanings and quarantines malformed rows.
+- `src/wbops/collection.py`: bounded serial pagination, token-specific pacing, cursor state, checksum page journal and aggregate collection status.
 - `src/wbops/identity.py`: account-scoped product/warehouse identifier crosswalk registration, conflict checks and lookup.
 - `src/wbops/schema_drift.py`: bounded report-only inspection of staged provider field names and JSON types; never emit payload values.
 - `src/wbops/backup.py`: integrity-checked SQLite online backup and restore to a new path.
@@ -53,6 +54,7 @@ wbops stage-wb --input data/wb-sales.json
 wbops stage-wb --input data/wb-order-feed.json --account-scope seller-main
 wbops stage-wb --input data/wb-orders.json --account-scope seller-main
 wbops stage-wb --input data/wb-stocks.json --account-scope seller-main
+wbops wb-collect --source wildberries_statistics_orders --date-from "2026-12-01T00:00:00" --account-scope seller-main --token-type personal --max-pages 20
 wbops staging --source wildberries_statistics_sales --limit 50
 wbops status
 ```
@@ -84,7 +86,12 @@ Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller 
 - Statistics dates retain the documented Moscow-time source strings; do not silently relabel them as UTC.
 - Stock `quantity` is source availability, not canonical `stock_snapshots.on_hand`. WB `inWayToClient` / `inWayFromClient` remain separate transit metrics. Never coerce these into physical stock.
 - Unknown field values and invalid required rows remain in raw payload / quarantine. Typed landing must never write canonical business tables or enable KPI/reconciliation calculations.
-- The WB adapter is read-only. Do not add order edits, supplies, pricing writes, campaign changes or other seller-side effects.
+- The WB adapter and `wbops wb-collect` are read-only. Collect pages serially; never parallelize requests or exceed the documented static interval for the declared token type.
+- Collection progress is scoped by source, non-secret account alias and exact query. Re-running the same query resumes; `--restart` resets only its collection journal, not raw staging pages.
+- Persist request-start time before every network call. Keep page-level checksum journaling so a crash after staging but before cursor checkpoint cannot double-count a replay.
+- Keep Order Feed `snapshotTime` identical across all offsets; stop/quarantine the walk if the provider returns a changed snapshot. Stop Statistics if its cursor repeats or moves backwards.
+- Do not automatically retry 429/timeout errors until Retry-After-aware behavior is explicitly implemented. Save the cursor and pause; let the operator rerun the same command.
+- The WB adapter and `wbops wb-collect` must not add order edits, supplies, pricing writes, campaign changes or other seller-side effects.
 - A stock balance is verifiable only when the source manifest confirms complete movements for the matching SKU/warehouse/time scope. If source coverage is incomplete, preserve `not_verifiable`; never infer a confirmed discrepancy from snapshots and sales alone.
 - Reconciliation uses the documented movement equation. Keep sales, returns, receipts, transfers and write-offs distinct.
 - API pages, aggregate status and dashboard metrics must not expose tokens or raw credential material.
