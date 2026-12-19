@@ -127,7 +127,7 @@ The cursor rules are source-specific:
 
 The default page budget is 10; `--max-pages` accepts 1–500. Rerunning the same command resumes. Use `--restart` only to deliberately reset the progress journal for that exact query; the raw checksum-addressed pages remain stored and can still be deduplicated. The page journal makes a replay safe if a process stops after raw staging but before cursor update, so collection counters are not incremented twice for the same page checksum.
 
-A timeout or API error pauses the run and preserves its last confirmed cursor. The collector does not automatically retry 429 responses or interpret `Retry-After`; rerun the same command to resume, and check the current WB method documentation before doing so. `wbops status` and the dashboard show collection progress as aggregate counts only.
+After all permitted attempts fail, the run pauses and preserves its last confirmed cursor. The retry deadline is saved in SQLite, so rerunning the same query waits until both the provider's `Retry-After` deadline and the documented token/method interval have elapsed. Non-retryable errors and timeouts pause without automatic retry; the last confirmed cursor remains intact. `wbops status` and the dashboard show collection progress as aggregate counts only.
 
 `wbops wb-collect` performs only read operations. It does not create supplies, change prices, update orders or write anything to the seller account.
 
@@ -155,7 +155,7 @@ Raw orders and sales can contain sensitive commercial information. Keep the SQLi
 
 ## Rate limits and time boundaries
 
-The adapter deliberately does not retry, auto-paginate, or run requests in parallel. Rate limits vary by method and token category. The official docs currently specify:
+Direct one-page CLI exports do not auto-paginate or retry. `wbops wb-collect` retries HTTP 429 and 5xx responses for up to three total attempts. It parses `Retry-After` as either delta-seconds or an HTTP date; when no usable header is present, it applies bounded exponential backoff (1, 2 seconds, capped at 30 seconds). The documented token/method interval is still enforced before every attempt. Requests remain serial. Timeouts, transport failures and other 4xx responses are not automatically retried. Rate limits vary by method and token category. The official docs currently specify:
 
 - Main Report orders: Personal / Service / Base with secret — one request per minute; Base — one request per three hours.
 - Main Report sales: Personal / Service / Base with secret — one request per minute; Base — one request per two hours.
@@ -214,7 +214,7 @@ wbops wb-order-feed \
   --output data/order-feed-page-2.json
 ```
 
-Do not change `snapshot_time` during one page walk. The first request starts at offset 0 without a snapshot; the API returns the snapshot timestamp. Continue increasing the offset until the API returns an empty `orders` array. The CLI fetches exactly one page per invocation and does not retry, auto-paginate or bypass WB rate limits. The method is limited to one request per minute for Personal, Service and Base-with-secret tokens, and one request per three hours for Base tokens.
+Do not change `snapshot_time` during one page walk. The first request starts at offset 0 without a snapshot; the API returns the snapshot timestamp. Continue increasing the offset until the API returns an empty `orders` array. The CLI fetches exactly one page per invocation and does not auto-paginate. The page collector is the only layer with bounded 429/5xx retries; it still enforces the method-specific interval of one request per minute for Personal, Service and Base-with-secret tokens, and one request per three hours for Base tokens.
 
 The client validates timezone-aware `start` / `end` values with the same explicit UTC offset, positive unique filter IDs, documented filter-size limits, page size (1–10,000), and the requirement to provide `--snapshot-time` when `--offset` is greater than zero. Available filters can be repeated: `--nm-id`, `--subject-id`, `--brand-name`, and `--tag-id`.
 
