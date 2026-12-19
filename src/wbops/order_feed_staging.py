@@ -348,3 +348,48 @@ def persist_order_feed_landing(
         "quarantined_count": int(totals["quarantined_count"] or 0),
         "normalizer_version": prepared["normalizer_version"],
     }
+
+
+
+def get_order_feed_landing_summary(connection: Any) -> dict[str, Any]:
+    """Return aggregate landing counts only; never expose account or provider IDs."""
+    tables = {
+        row["name"]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name IN ('wb_order_feed_snapshots', 'wb_order_feed_items')"
+        ).fetchall()
+    }
+    if not {"wb_order_feed_snapshots", "wb_order_feed_items"}.issubset(tables):
+        return {
+            "status": "not_landed",
+            "snapshot_count": 0,
+            "record_count": 0,
+            "validated_count": 0,
+            "quarantined_count": 0,
+            "last_fetched_at": None,
+        }
+
+    row = connection.execute(
+        """
+        SELECT
+            (SELECT COUNT(*) FROM wb_order_feed_snapshots) AS snapshot_count,
+            COUNT(*) AS record_count,
+            COALESCE(SUM(CASE WHEN validation_state = 'validated' THEN 1 ELSE 0 END), 0)
+                AS validated_count,
+            COALESCE(SUM(CASE WHEN validation_state = 'quarantined' THEN 1 ELSE 0 END), 0)
+                AS quarantined_count,
+            (SELECT MAX(fetched_at) FROM wb_order_feed_snapshots) AS last_fetched_at
+        FROM wb_order_feed_items
+        """
+    ).fetchone()
+
+    snapshot_count = int(row["snapshot_count"] or 0)
+    return {
+        "status": "typed_source_landing" if snapshot_count else "not_landed",
+        "snapshot_count": snapshot_count,
+        "record_count": int(row["record_count"] or 0),
+        "validated_count": int(row["validated_count"] or 0),
+        "quarantined_count": int(row["quarantined_count"] or 0),
+        "last_fetched_at": row["last_fetched_at"],
+    }
