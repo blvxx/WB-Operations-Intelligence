@@ -12,6 +12,7 @@ from typing import Any
 from wbops.analytics import get_reconciliation, get_stock_risks
 from wbops.backup import backup_database, restore_database
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
+from wbops.collection import collect_wildberries_pages, get_collection_summary
 from wbops.demo import load_demo
 from wbops.identity import (
     get_identity_summary,
@@ -151,7 +152,43 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum records sampled per page (1-250000; default: 5000)",
     )
 
-    subparsers.add_parser("status", help="Show dataset, source-staging and identity summary")
+    collect_parser = subparsers.add_parser(
+        "wb-collect",
+        help="Collect a bounded, resumable Wildberries page walk with token-specific pacing",
+    )
+    collect_parser.add_argument("--source", choices=sorted({
+        "wildberries_statistics_orders",
+        "wildberries_statistics_sales",
+        "wildberries_analytics_wb_warehouses",
+        "wildberries_analytics_seller_warehouses",
+        "wildberries_analytics_order_feed",
+    }), required=True)
+    collect_parser.add_argument("--account-scope", required=True, help="Stable non-secret account alias")
+    collect_parser.add_argument(
+        "--token-type",
+        choices=("personal", "service", "base_with_secret", "base"),
+        required=True,
+        help="WB API token category; base_with_secret is distinct from plain base",
+    )
+    collect_parser.add_argument("--date-from", help="Statistics start/cursor date or datetime")
+    collect_parser.add_argument("--flag", type=int, choices=(0, 1), default=0)
+    collect_parser.add_argument("--start", help="Order Feed selectedPeriod start with timezone")
+    collect_parser.add_argument("--end", help="Order Feed selectedPeriod end with timezone")
+    collect_parser.add_argument("--nm-id", type=int, action="append", default=None)
+    collect_parser.add_argument("--subject-id", type=int, action="append", default=None)
+    collect_parser.add_argument("--brand-name", action="append", default=None)
+    collect_parser.add_argument("--tag-id", type=int, action="append", default=None)
+    collect_parser.add_argument("--limit", type=int, help="Rows per page (defaults by source)")
+    collect_parser.add_argument(
+        "--max-pages", type=int, default=10,
+        help="Maximum pages in this invocation (1-500); rerun to resume",
+    )
+    collect_parser.add_argument(
+        "--restart", action="store_true",
+        help="Start this same source/account/query from its initial cursor",
+    )
+
+    subparsers.add_parser("status", help="Show dataset, source-staging, collection and identity summary")
     subparsers.add_parser(
         "reconcile", help="Reconcile opening stock, movements and closing stock"
     )
@@ -364,6 +401,35 @@ def main() -> None:
             parser.error(str(exc))
         return
 
+    if args.command == "wb-collect":
+        default_limit = (
+            50 if args.source == "wildberries_analytics_order_feed" else 250000
+        )
+        try:
+            with WildberriesClient() as client:
+                result = collect_wildberries_pages(
+                    client,
+                    source=args.source,
+                    account_scope=args.account_scope,
+                    token_type=args.token_type,
+                    db_path=args.db,
+                    max_pages=args.max_pages,
+                    restart=args.restart,
+                    date_from=args.date_from,
+                    flag=args.flag,
+                    start=args.start,
+                    end=args.end,
+                    nm_ids=args.nm_id,
+                    limit=args.limit if args.limit is not None else default_limit,
+                    subject_ids=args.subject_id,
+                    brand_names=args.brand_name,
+                    tag_ids=args.tag_id,
+                )
+        except (FileNotFoundError, OSError, ValueError, WildberriesAPIError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
     if args.command == "backup":
         try:
             result = backup_database(args.db, args.output)
@@ -421,6 +487,7 @@ def main() -> None:
     elif args.command == "status":
         result = get_summary(db_path)
         result["api_staging"] = get_staging_summary(db_path)
+        result["collection"] = get_collection_summary(db_path)
         result["identity_registry"] = get_identity_summary(db_path)
     elif args.command == "reconcile":
         result = get_reconciliation(db_path)
