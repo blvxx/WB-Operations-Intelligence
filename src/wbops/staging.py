@@ -115,11 +115,6 @@ def stage_wb_export(\n    input_file: str | Path,\n    db_path: str | Path | Non
         raise ValueError("row_count must equal the number of items")
 
     _reject_credentials(payload)
-    prepared_order_feed = (
-        prepare_order_feed_landing(payload, account_scope)
-        if source == "wildberries_analytics_order_feed"
-        else None
-    )
     canonical_payload = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
@@ -146,6 +141,11 @@ def stage_wb_export(\n    input_file: str | Path,\n    db_path: str | Path | Non
             "currency": currency.strip(),
         }
 
+    prepared_order_feed = (
+        prepare_order_feed_landing(payload, account_scope)
+        if source == "wildberries_analytics_order_feed"
+        else None
+    )
     stable_identity = json.dumps(
         identity,
         ensure_ascii=False,
