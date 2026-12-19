@@ -58,7 +58,27 @@ CREATE TABLE IF NOT EXISTS wb_collection_cursors (
 
 CREATE INDEX IF NOT EXISTS idx_wb_collection_source_status
     ON wb_collection_cursors(source, status, updated_at);
-"""
+
+CREATE TABLE IF NOT EXISTS wb_collection_pages (
+    source TEXT NOT NULL,
+    account_scope TEXT NOT NULL,
+    query_sha256 TEXT NOT NULL,
+    page_sha256 TEXT NOT NULL,
+    row_count INTEGER NOT NULL CHECK (row_count >= 0),
+    fetched_at TEXT NOT NULL,
+    cursor_before_json TEXT NOT NULL,
+    cursor_after_json TEXT,
+    PRIMARY KEY (source, account_scope, query_sha256, page_sha256),
+    FOREIGN KEY (source, account_scope, query_sha256)
+        REFERENCES wb_collection_cursors(source, account_scope, query_sha256)
+        ON DELETE CASCADE,
+    FOREIGN KEY (page_sha256)
+        REFERENCES api_staging_pages(page_sha256) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_wb_collection_pages_query
+    ON wb_collection_pages(source, account_scope, query_sha256, fetched_at);
+""
 
 
 def _canonical_json(value: Any) -> str:
@@ -166,6 +186,13 @@ def _load_or_create_state(
         elif restart:
             connection.execute(
                 """
+                DELETE FROM wb_collection_pages
+                WHERE source = ? AND account_scope = ? AND query_sha256 = ?
+                """,
+                (source, account_scope, query_sha256),
+            )
+            connection.execute(
+                """
                 UPDATE wb_collection_cursors
                 SET query_json = ?, cursor_json = ?, status = 'in_progress',
                     page_count = 0, record_count = 0, last_page_sha256 = NULL,
@@ -189,11 +216,77 @@ def _load_or_create_state(
             """,
             (source, account_scope, query_sha256),
         ).fetchone()
+        counts = connection.execute(
+            """
+            SELECT COUNT(*) AS page_count,
+                   COALESCE(SUM(row_count), 0) AS record_count
+            FROM wb_collection_pages
+            WHERE source = ? AND account_scope = ? AND query_sha256 = ?
+            """,
+            (source, account_scope, query_sha256),
+        ).fetchone()
     state = dict(current)
+    state["page_count"] = int(counts["page_count"] or 0)
+    state["record_count"] = int(counts["record_count"] or 0)
     state["cursor"] = (
         json.loads(state["cursor_json"]) if state["cursor_json"] else None
     )
     return state
+
+
+def _record_collection_page(
+    db_path: str | Path | None,
+    *,
+    source: str,
+    account_scope: str,
+    query_sha256: str,
+    page_sha256: str,
+    row_count: int,
+    fetched_at: str,
+    cursor_before: dict[str, Any],
+    cursor_after: dict[str, Any] | None,
+) -> bool:
+    """Record a staged page once so crash recovery cannot inflate page/row counts."""
+    with connect(db_path) as connection:
+        cursor = connection.execute(
+            """
+            INSERT OR IGNORE INTO wb_collection_pages (
+                source, account_scope, query_sha256, page_sha256, row_count,
+                fetched_at, cursor_before_json, cursor_after_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                source,
+                account_scope,
+                query_sha256,
+                page_sha256,
+                row_count,
+                fetched_at,
+                _canonical_json(cursor_before),
+                _canonical_json(cursor_after) if cursor_after is not None else None,
+            ),
+        )
+        return cursor.rowcount == 1
+
+
+def _collection_counts(
+    db_path: str | Path | None,
+    *,
+    source: str,
+    account_scope: str,
+    query_sha256: str,
+) -> tuple[int, int]:
+    with connect(db_path) as connection:
+        row = connection.execute(
+            """
+            SELECT COUNT(*) AS page_count,
+                   COALESCE(SUM(row_count), 0) AS record_count
+            FROM wb_collection_pages
+            WHERE source = ? AND account_scope = ? AND query_sha256 = ?
+            """,
+            (source, account_scope, query_sha256),
+        ).fetchone()
+    return int(row["page_count"] or 0), int(row["record_count"] or 0)
 
 
 def _record_request_start(
@@ -530,8 +623,23 @@ def collect_wildberries_pages(
             staged = _stage_page(
                 export, db_path=db_path, account_scope=account_scope
             )
-            total_pages += 1
-            total_records += len(items)
+            _record_collection_page(
+                db_path,
+                source=source,
+                account_scope=account_scope,
+                query_sha256=query_sha256,
+                page_sha256=staged["page_sha256"],
+                row_count=len(items),
+                fetched_at=fetched_at,
+                cursor_before=cursor,
+                cursor_after=next_cursor,
+            )
+            total_pages, total_records = _collection_counts(
+                db_path,
+                source=source,
+                account_scope=account_scope,
+                query_sha256=query_sha256,
+            )
             pages_this_run += 1
             last_page_sha256 = staged["page_sha256"]
             last_fetched_at = fetched_at
