@@ -162,14 +162,14 @@ def test_order_feed_snapshot_and_currency_are_part_of_staging_identity(tmp_path)
         snapshot_time="2026-12-18T07:00:00Z",
     )
     write_export(source, base)
-    first = stage_wb_export(source, database)
+    first = stage_wb_export(source, database, account_scope="seller-main")
 
     # Fetch time and display notes must not split an otherwise identical snapshot page.
     write_export(
         source,
         {**base, "fetched_at": "2026-12-18T08:10:00+00:00", "note": "Fetched again"},
     )
-    same_page = stage_wb_export(source, database)
+    same_page = stage_wb_export(source, database, account_scope="seller-main")
 
     # The first page has no snapshot token in its request, so response snapshotTime
     # must participate in the identity even when the item records are unchanged.
@@ -177,13 +177,13 @@ def test_order_feed_snapshot_and_currency_are_part_of_staging_identity(tmp_path)
         source,
         {**base, "snapshot_time": "2026-12-18T08:00:00Z"},
     )
-    new_snapshot = stage_wb_export(source, database)
+    new_snapshot = stage_wb_export(source, database, account_scope="seller-main")
 
     write_export(
         source,
         {**base, "currency": "USD"},
     )
-    new_currency = stage_wb_export(source, database)
+    new_currency = stage_wb_export(source, database, account_scope="seller-main")
 
     assert first["status"] == "staged"
     assert same_page["status"] == "already_staged"
@@ -227,7 +227,7 @@ def test_order_feed_staging_requires_snapshot_provenance(tmp_path, overrides, me
     write_export(source, payload)
 
     with pytest.raises(ValueError, match=message):
-        stage_wb_export(source, tmp_path / "wbops.db")
+        stage_wb_export(source, tmp_path / "wbops.db", account_scope="seller-main")
 
 
 @pytest.mark.parametrize(
@@ -515,6 +515,6 @@ def test_legacy_staging_schema_migrates_and_preserves_existing_pages(tmp_path):
             snapshot_time="2026-12-18T07:00:00Z",
         ),
     )
-    result = stage_wb_export(export, database)
+    result = stage_wb_export(export, database, account_scope="seller-main")
     assert result["status"] == "staged"
     assert get_staging_summary(database)["page_count"] == 2
