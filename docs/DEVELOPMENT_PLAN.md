@@ -18,7 +18,7 @@
 - [x] Add account-scoped product and warehouse crosswalk tables, conflict-safe registration/lookup helpers, first/last-seen provenance and regression tests. This is canonical model v2; source normalization remains blocked until mappings are populated and semantics are verified.
 - [ ] Preserve raw page bytes/hash alongside normalized records for traceability.
 - [x] Add bounded, report-only schema diagnostics for unknown fields, unobserved documented fields and non-null JSON type variations. Incomplete samples are marked; absence is not treated as a required-field error.
-- [ ] Add typed source landings for Statistics orders/sales and stock reports after their identifiers, event semantics and physical/on-hand meanings are verified.
+- [x] Add typed source landings for Statistics orders/sales and WB/seller stock reports. The projections preserve `srid` / `saleID`, Moscow-time source strings, source financial fields and buyer-available/transit quantity metrics; invalid rows are quarantined and canonical tables remain untouched.
 - [ ] Normalize only after mapping rules and timestamp/quantity semantics are documented.
 - [ ] Reconcile normalized totals against the raw-page source manifest.
 
