@@ -118,6 +118,32 @@ def rate_limit_interval(source: str, token_type: str) -> int:
     raise ValueError(f"Unsupported Wildberries collection source: {source!r}")
 
 
+def _cursor_advances(
+    source: str,
+    current: dict[str, Any],
+    following: dict[str, Any],
+) -> bool:
+    """Reject repeated/backward cursors; Statistics timestamps must be comparable."""
+    if following == current:
+        return False
+    if source in {"wildberries_statistics_orders", "wildberries_statistics_sales"}:
+        current_value = current.get("date_from")
+        next_value = following.get("date_from")
+        if not isinstance(current_value, str) or not isinstance(next_value, str):
+            return False
+        try:
+            current_dt = datetime.fromisoformat(current_value.replace("Z", "+00:00"))
+            next_dt = datetime.fromisoformat(next_value.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if (current_dt.tzinfo is None) != (next_dt.tzinfo is None):
+            return False
+        return next_dt > current_dt
+    if "offset" in current and "offset" in following:
+        return int(following["offset"]) > int(current["offset"])
+    return following != current
+
+
 def _initial_cursor(source: str, parameters: dict[str, Any]) -> dict[str, Any]:
     if source in {"wildberries_statistics_orders", "wildberries_statistics_sales"}:
         return {
@@ -575,6 +601,12 @@ def collect_wildberries_pages(
                     brand_names=params["brand_names"],
                     tag_ids=params["tag_ids"],
                 )
+                if cursor["offset"] > 0 and page.snapshot_time != cursor.get("snapshot_time"):
+                    raise WildberriesAPIError(
+                        200,
+                        "/api/analytics/v1/order-feed",
+                        "response snapshotTime changed during an active page walk",
+                    )
                 items = page.items
                 next_cursor = (
                     {"offset": page.next_offset, "snapshot_time": page.snapshot_time}
@@ -645,9 +677,7 @@ def collect_wildberries_pages(
             last_fetched_at = fetched_at
 
             if next_cursor is not None:
-                if next_cursor == cursor or (
-                    "offset" in next_cursor and int(next_cursor["offset"]) <= int(cursor["offset"])
-                ):
+                if not _cursor_advances(source, cursor, next_cursor):
                     status = "cursor_stalled"
                     _save_state(
                         db_path,
