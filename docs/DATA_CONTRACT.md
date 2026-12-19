@@ -109,6 +109,8 @@ Wildberries API JSON exports can be preserved separately in the local `api_stagi
 
 Staged pages are deduplicated by checksum and remain separate from the normalized sales, orders, stock snapshots and inventory movements. Regression tests snapshot every canonical table and dataset metadata before and after staging, and verify that malformed API exports cannot change the accepted dataset. Staging metadata is exposed through `GET /api/v1/source-staging`; raw payloads are not exposed through the API.
 
+Order Feed has an additional typed source-landing projection. The immutable raw page remains the source of truth; `wb_order_feed_snapshots` records account scope, snapshot time, currency, selected period, pagination and contract version, while `wb_order_feed_items` stores typed source fields plus the untouched item JSON. Rows with unknown provider statuses or malformed required fields are quarantined. This layer is not the canonical `orders` or `sales` model and is excluded from all existing KPI and reconciliation queries. Use `wbops stage-wb --input <file> --account-scope <non-secret-alias>` for Order Feed exports.
+
 ## Provider schema diagnostics
 
 `wbops schema-drift` and `GET /api/v1/source-schema` compare bounded samples of
