@@ -2,7 +2,7 @@
 
 **Contract version:** 1.0.0  
 **Reviewed:** 2026-12-18  
-**State:** raw fetch and staging supported; canonical normalization blocked
+**State:** raw fetch + typed source landing supported; canonical normalization blocked
 
 ## Endpoint
 
@@ -51,6 +51,25 @@ The fetch client verifies:
 | `data.snapshotTime` | Snapshot used for consistent pagination | Required page-walk provenance |
 
 Unknown fields must remain in the raw payload. The schema-drift report may expose field names, JSON types and coverage but must not expose values or order IDs.
+
+## Typed source landing
+
+Order Feed pages can be staged into two source-specific SQLite tables after the immutable raw page is stored:
+
+- `wb_order_feed_snapshots` holds the account scope, page checksum, response snapshot, currency, selected period, offset/limit, fetch timestamp and landing-contract version.
+- `wb_order_feed_items` holds the source row index, `srid`, `nmId`, `chrtId`, source timestamps, the unmodified provider status, warehouse/destination labels, boolean source flags, the JSON representation of `sellerPrice`, row validation state and the complete original item JSON.
+
+Run:
+
+```bash
+wbops stage-wb --input data/wb-order-feed.json --account-scope seller-main
+```
+
+The account scope is a required non-secret alias (1–64 letters, digits, dot, underscore or hyphen). It is deliberately separate from API credentials and from provider IDs. The same raw checksum may be landed independently for more than one account scope.
+
+A row is marked `validated` only when its required identifiers, timezone-aware timestamps and known provider status are structurally valid. Unknown status values, missing/invalid required identifiers or timestamps, invalid optional field types and invalid `sellerPrice` types are marked `quarantined`; the original row remains preserved. Unknown provider fields are retained in `raw_item_json`. No provider status is collapsed into the canonical order-status enum, and `sellerPrice` is never treated as settlement revenue.
+
+The landing is idempotent on `(page_sha256, account_scope, row_index)`. It does not update canonical `orders`, `sales`, stock, KPIs or reconciliation. This is a typed source landing layer, not canonical business normalization.
 
 ## Why normalization remains blocked
 
