@@ -111,6 +111,29 @@ Staged pages are deduplicated by checksum and remain separate from the normalize
 
 Order Feed has an additional typed source-landing projection. The immutable raw page remains the source of truth; `wb_order_feed_snapshots` records account scope, snapshot time, currency, selected period, pagination and contract version, while `wb_order_feed_items` stores typed source fields plus the untouched item JSON. Rows with unknown provider statuses or malformed required fields are quarantined. This layer is not the canonical `orders` or `sales` model and is excluded from all existing KPI and reconciliation queries. Aggregate landing counts, validation totals and freshness are visible via `wbops status`, `GET /api/v1/source-staging`, `GET /api/v1/source-status` and the dashboard; identifiers and raw rows are not exposed. Use `wbops stage-wb --input <file> --account-scope <non-secret-alias>` for Order Feed exports.
 
+## Typed source landings for Statistics and stock reports
+
+The legacy operational reports and current stock reports can also be projected into source-specific typed rows. This step is opt-in: pass a stable non-secret account alias to `wbops stage-wb`:
+
+```bash
+wbops stage-wb --input data/wb-orders.json --account-scope seller-main
+wbops stage-wb --input data/wb-sales.json --account-scope seller-main
+wbops stage-wb --input data/wb-stocks.json --account-scope seller-main
+```
+
+Without `--account-scope`, these four source types remain raw-only. Order Feed continues to require the account scope.
+
+The shared source landing tables are:
+
+- `wb_source_landing_pages`: source, page checksum, account scope, fetch time, row count, validation counts and landing version.
+- `wb_source_landing_rows`: source-native typed identifiers, timestamps, boolean attributes, warehouse labels, source quantity metrics, financial source fields, row validation state and complete `raw_item_json`.
+
+Statistics `srid`, `saleID`, seller article, `nmId` and barcode remain separate. `date` and `lastChangeDate` are stored as source strings; do not silently rewrite the documented Moscow-time source clock. Price-like values are retained as provider-native metrics without assigning a currency or turning `forPay` / `priceWithDisc` into final revenue. The direction of a sales/return record is not inferred from the `saleID` prefix.
+
+Stock `quantity` is stored as the source availability metric, not as `stock_snapshots.on_hand`. WB `inWayToClient` and `inWayFromClient` remain separate transit metrics. `warehouseId` is preserved as an external identifier; warehouse names and regions are descriptive labels.
+
+Rows with missing/invalid required identifiers, timestamps or metrics and invalid field types are quarantined. The original source row is retained. The projection does not write to canonical `orders`, `sales`, `stock_snapshots`, `inventory_movements`, KPIs or reconciliation. Aggregate landing counts and freshness are exposed through `wbops status`, `GET /api/v1/source-staging`, `GET /api/v1/source-status` and the dashboard; external IDs and raw row values are never exposed.
+
 ## Provider schema diagnostics
 
 `wbops schema-drift` and `GET /api/v1/source-schema` compare bounded samples of
