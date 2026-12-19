@@ -482,3 +482,98 @@ def test_replayed_page_after_crash_is_not_counted_twice(tmp_path, monkeypatch):
         ).fetchone()[0]
     assert recorded_pages == 1
     assert raw_pages == 1
+
+
+
+def test_statistics_cursor_moving_backwards_stops_the_page_walk(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    current = "2026-12-18T12:00:00"
+    client.order_pages[current] = CursorPage(
+        items=[stats_order("backwards-cursor-order")],
+        next_date_from="2026-12-18T11:00:00",
+    )
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=current,
+        max_pages=5,
+    )
+
+    assert result["status"] == "cursor_stalled"
+    assert result["next_cursor"] == {"date_from": current, "flag": 0}
+    assert client.calls == [("orders", current)]
+
+
+def test_order_feed_snapshot_change_pauses_without_advancing_cursor(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    original_snapshot = "2026-12-19T07:00:00Z"
+    changed_snapshot = "2026-12-19T07:05:00Z"
+    first_request = {
+        "selectedPeriod": {
+            "start": "2026-12-18T00:00:00+03:00",
+            "end": "2026-12-19T00:00:00+03:00",
+        },
+        "pagination": {"offset": 0, "limit": 1},
+    }
+    client.order_feed_pages = {
+        0: OrderFeedPage(
+            items=[order_feed_row()],
+            snapshot_time=original_snapshot,
+            currency="RUB",
+            next_offset=1,
+            request=first_request,
+        ),
+        1: OrderFeedPage(
+            items=[order_feed_row()],
+            snapshot_time=changed_snapshot,
+            currency="RUB",
+            next_offset=2,
+            request={
+                **first_request,
+                "pagination": {
+                    "snapshotTime": original_snapshot,
+                    "offset": 1,
+                    "limit": 1,
+                },
+            },
+        ),
+    }
+    clock = FakeClock()
+
+    with pytest.raises(WildberriesAPIError, match="snapshotTime changed"):
+        collect_wildberries_pages(
+            client,
+            source="wildberries_analytics_order_feed",
+            account_scope="seller-main",
+            token_type="service",
+            db_path=database,
+            start="2026-12-18T00:00:00+03:00",
+            end="2026-12-19T00:00:00+03:00",
+            limit=1,
+            max_pages=5,
+            sleep_fn=clock.sleep,
+            now_fn=clock.now,
+        )
+
+    with connect(database) as connection:
+        state = connection.execute(
+            "SELECT status, cursor_json, page_count, record_count "
+            "FROM wb_collection_cursors"
+        ).fetchone()
+        raw_pages = connection.execute(
+            "SELECT COUNT(*) FROM api_staging_pages"
+        ).fetchone()[0]
+    assert state["status"] == "paused"
+    assert json.loads(state["cursor_json"]) == {
+        "offset": 1,
+        "snapshot_time": original_snapshot,
+    }
+    assert state["page_count"] == 1
+    assert state["record_count"] == 1
+    assert raw_pages == 1
