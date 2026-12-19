@@ -1,10 +1,10 @@
 # WB Operations Intelligence — project audit
 
-**Audit date:** 2026-12-18
+**Audit date:** 2026-12-19
 
 ## Current shape
 
-A local-first MVP for marketplace operations analytics. It supports normalized CSV import, transactional SQLite storage, KPI/stock-risk calculations, inventory reconciliation, a Streamlit dashboard, read-only FastAPI endpoints and a read-only Wildberries export client. Raw API pages can be staged in SQLite with checksum and provenance metadata, but they are not yet normalized into the canonical analytics tables.
+A local-first MVP for marketplace operations analytics. It supports normalized CSV import, transactional SQLite storage, KPI/stock-risk calculations, inventory reconciliation, a Streamlit dashboard, read-only FastAPI endpoints and a read-only Wildberries export client. Raw API pages are staged in SQLite with checksum and provenance metadata. Order Feed additionally has an account-scoped typed source landing; it remains separate from canonical analytics tables.
 
 ## Strengths
 
@@ -14,6 +14,7 @@ A local-first MVP for marketplace operations analytics. It supports normalized C
 - Raw API staging preserves source/request/fetch metadata and deduplicates repeated pages.
 - Regression tests verify that raw staging and malformed API exports leave all canonical business tables and dataset provenance unchanged.
 - `wbops staging` inspects bounded, source-filtered metadata without returning raw page items or payload JSON.
+- Order Feed has separate snapshot/item landing tables with account scope, page checksum, currency, selected period, provider status and row-level quarantine.
 - The dashboard and read-only source-status endpoint distinguish canonical dataset origin, raw API staging and the not-yet-implemented provider normalizer.
 - A machine-readable Wildberries mapping contract v1.0.0 records candidate fields, blocked mappings and required canonical-model changes.
 - SQLite backup/restore uses the online backup API, validates integrity and required tables, preserves raw staging pages, refuses overwrite, and writes to a new path.
@@ -22,7 +23,7 @@ A local-first MVP for marketplace operations analytics. It supports normalized C
 
 ## Gaps and risks
 
-1. **API staging is not ingestion:** raw WB pages remain staged JSON; mapping into canonical sales, orders and stock tables is not implemented.
+1. **Canonical API ingestion remains incomplete:** Order Feed has a typed source landing, but it does not populate canonical orders/sales. Statistics and stock feeds remain raw-only.
 2. **One-page scope:** pagination/cursors, rate-limit handling and scheduled synchronization are not a complete ingestion workflow.
 3. **Reconciliation completeness:** source movement coverage must be verified for the exact date/SKU/warehouse scope; snapshots alone cannot prove a discrepancy.
 4. **Accounting boundaries:** commissions, logistics, taxes, storage, penalties and payouts are not fully modelled; sales KPIs are not final accounting totals.
@@ -32,4 +33,4 @@ A local-first MVP for marketplace operations analytics. It supports normalized C
 
 ## Priority
 
-The v1 normalization contract now documents why the current endpoints are blocked from automatic writes. Next, evaluate the announced Order Feed replacement, extend the canonical identifier/status/warehouse/stock metric model, and only then implement fixture-backed normalization. Keep cursor/rate-limit work and source completeness explicit.
+The first typed source landing is implemented for Order Feed, with immutable raw provenance and quarantine. Next, add replay-safe page-walk tracking and source-specific typed landing for Statistics/stock only after their field semantics are verified; canonical mapping remains blocked until status, product, warehouse, currency and quantity rules have fixtures.
