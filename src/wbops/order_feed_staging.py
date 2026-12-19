@@ -13,7 +13,6 @@ from datetime import datetime
 from typing import Any
 
 NORMALIZER_VERSION = "1.0.0"
-ORDER_FEED_SOURCE = "wildberries_analytics_order_feed"
 ORDER_FEED_STATUSES = frozenset({"created", "buyout", "cancel", "return", "returnDefective"})
 ACCOUNT_SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -70,7 +69,7 @@ CREATE INDEX IF NOT EXISTS idx_wb_order_feed_items_scope_status
 """
 
 
-def _aware_timestamp(value: Any, label: str) -> str | None:
+def _aware_timestamp(value: Any) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
     normalized = value.strip()
@@ -83,7 +82,7 @@ def _aware_timestamp(value: Any, label: str) -> str | None:
     return normalized
 
 
-def _provider_identifier(value: Any, label: str, *, numeric: bool = False) -> str | None:
+def _provider_identifier(value: Any, *, numeric: bool = False) -> str | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -128,11 +127,11 @@ def _optional_bool(item: dict[str, Any], key: str, errors: list[str]) -> int | N
 def _prepare_item(item: dict[str, Any], row_index: int) -> dict[str, Any]:
     errors: list[str] = []
 
-    srid = _provider_identifier(item.get("srid"), "srid")
-    nm_id = _provider_identifier(item.get("nmId"), "nmId", numeric=True)
-    chrt_id = _provider_identifier(item.get("chrtId"), "chrtId", numeric=True)
-    created_at = _aware_timestamp(item.get("createdAt"), "createdAt")
-    updated_at = _aware_timestamp(item.get("updatedAt"), "updatedAt")
+    srid = _provider_identifier(item.get("srid"))
+    nm_id = _provider_identifier(item.get("nmId"), numeric=True)
+    chrt_id = _provider_identifier(item.get("chrtId"), numeric=True)
+    created_at = _aware_timestamp(item.get("createdAt"))
+    updated_at = _aware_timestamp(item.get("updatedAt"))
 
     for key, value in (
         ("srid", srid),
@@ -158,7 +157,7 @@ def _prepare_item(item: dict[str, Any], row_index: int) -> dict[str, Any]:
         if (
             isinstance(seller_price, bool)
             or not isinstance(seller_price, (int, float))
-            or not math.isfinite(float(seller_price))
+            or (isinstance(seller_price, float) and not math.isfinite(seller_price))
             or seller_price < 0
         ):
             errors.append("sellerPrice:expected_non_negative_number")
@@ -209,8 +208,8 @@ def prepare_order_feed_landing(
     if not isinstance(selected_period, dict) or not isinstance(pagination, dict):
         raise ValueError("Order Feed request must contain selectedPeriod and pagination objects")
 
-    period_start = _aware_timestamp(selected_period.get("start"), "selectedPeriod.start")
-    period_end = _aware_timestamp(selected_period.get("end"), "selectedPeriod.end")
+    period_start = _aware_timestamp(selected_period.get("start"))
+    period_end = _aware_timestamp(selected_period.get("end"))
     if period_start is None or period_end is None:
         raise ValueError("Order Feed selectedPeriod timestamps must include timezone offsets")
     start_dt = datetime.fromisoformat(period_start.replace("Z", "+00:00"))
@@ -229,7 +228,7 @@ def prepare_order_feed_landing(
     ):
         raise ValueError("Order Feed pagination.limit must be between 1 and 10000")
 
-    snapshot_time = _aware_timestamp(payload.get("snapshot_time"), "snapshot_time")
+    snapshot_time = _aware_timestamp(payload.get("snapshot_time"))
     currency = payload.get("currency")
     if snapshot_time is None or not isinstance(currency, str) or not currency.strip():
         raise ValueError("Order Feed snapshot_time and currency are required")
