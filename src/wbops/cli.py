@@ -61,6 +61,10 @@ def build_parser() -> argparse.ArgumentParser:
         "stage-wb", help="Preserve a raw Wildberries API JSON export in local SQLite staging"
     )
     stage_parser.add_argument("--input", required=True, help="JSON file written by a wb-* command")
+    stage_parser.add_argument(
+        "--account-scope",
+        help="Required for Order Feed typed landing; use a stable non-secret alias such as seller-main",
+    )
     staging_parser = subparsers.add_parser(
         "staging", help="Inspect metadata for locally staged Wildberries pages"
     )
@@ -378,7 +382,7 @@ def main() -> None:
 
     if args.command == "stage-wb":
         try:
-            result = stage_wb_export(args.input, args.db)
+            result = stage_wb_export(args.input, args.db, account_scope=args.account_scope)
         except (FileNotFoundError, ValueError) as exc:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False, indent=2))
