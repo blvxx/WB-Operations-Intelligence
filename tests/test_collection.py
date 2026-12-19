@@ -1,0 +1,407 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from wbops.collection import (
+    collect_wildberries_pages,
+    get_collection_summary,
+    rate_limit_interval,
+)
+from wbops.db import connect
+from wbops.providers.wildberries import (
+    CursorPage,
+    OffsetPage,
+    OrderFeedPage,
+    WildberriesAPIError,
+)
+
+
+class FakeClock:
+    def __init__(self):
+        self.current = datetime(2026, 12, 19, 8, 0, tzinfo=UTC)
+        self.sleeps: list[float] = []
+
+    def now(self) -> datetime:
+        return self.current
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.current += timedelta(seconds=seconds)
+
+
+class FakeClient:
+    def __init__(self):
+        self.order_pages: dict[str, CursorPage] = {}
+        self.sales_pages: dict[str, CursorPage] = {}
+        self.stock_pages: dict[int, OffsetPage] = {}
+        self.order_feed_pages: dict[int, OrderFeedPage] = {}
+        self.calls: list[tuple[str, object]] = []
+        self.failure_once: Exception | None = None
+
+    def fetch_orders_page(self, date_from, *, flag=0):
+        self.calls.append(("orders", date_from))
+        if self.failure_once is not None:
+            error, self.failure_once = self.failure_once, None
+            raise error
+        return self.order_pages[date_from]
+
+    def fetch_sales_page(self, date_from, *, flag=0):
+        self.calls.append(("sales", date_from))
+        return self.sales_pages[date_from]
+
+    def fetch_wb_stocks_page(self, *, nm_ids=None, limit=250000, offset=0):
+        self.calls.append(("wb-stocks", offset))
+        return self.stock_pages[offset]
+
+    def fetch_seller_stocks_page(self, *, nm_ids=None, limit=250000, offset=0):
+        self.calls.append(("seller-stocks", offset))
+        return self.stock_pages[offset]
+
+    def fetch_order_feed_page(
+        self,
+        start,
+        end,
+        *,
+        offset=0,
+        limit=50,
+        snapshot_time=None,
+        nm_ids=None,
+        subject_ids=None,
+        brand_names=None,
+        tag_ids=None,
+    ):
+        self.calls.append(("order-feed", (offset, snapshot_time)))
+        page = self.order_feed_pages[offset]
+        if offset > 0:
+            assert snapshot_time == page.snapshot_time
+        return page
+
+
+def stats_order(srid: str, nm_id: int = 1001):
+    return {
+        "srid": srid,
+        "nmId": nm_id,
+        "supplierArticle": "SKU-001",
+        "date": "2026-12-18T10:00:00",
+        "lastChangeDate": "2026-12-18T11:00:00",
+        "isCancel": False,
+        "warehouseName": "Коледино",
+    }
+
+
+def stock_row(warehouse_id: int = 77):
+    return {
+        "nmId": 1001,
+        "chrtId": 2001,
+        "warehouseId": warehouse_id,
+        "warehouseName": "Склад WB",
+        "regionName": "Московская область",
+        "quantity": 17,
+        "inWayToClient": 3,
+        "inWayFromClient": 1,
+    }
+
+
+def order_feed_row():
+    return {
+        "srid": "order-feed-001",
+        "nmId": 1001,
+        "chrtId": 2001,
+        "createdAt": "2026-12-18T10:00:00+03:00",
+        "updatedAt": "2026-12-18T11:00:00+03:00",
+        "status": "created",
+        "sellerPrice": 1500,
+        "isMp": False,
+        "isB2b": False,
+    }
+
+
+def test_statistics_collection_resumes_from_persisted_last_change_cursor(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    first_cursor = "2026-12-18T12:00:00"
+    initial = "2026-12-18T00:00:00"
+    client.order_pages = {
+        initial: CursorPage(
+            items=[stats_order("stats-order-001")],
+            next_date_from=first_cursor,
+        ),
+        first_cursor: CursorPage(
+            items=[stats_order("stats-order-002", 1002)],
+            next_date_from=None,
+        ),
+    }
+    clock = FakeClock()
+
+    first = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert first["status"] == "limit_reached"
+    assert first["page_count"] == 1
+    assert first["next_cursor"] == {"date_from": first_cursor, "flag": 0}
+    assert client.calls == [("orders", initial)]
+
+    resumed = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=5,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert resumed["status"] == "complete"
+    assert resumed["page_count"] == 2
+    assert resumed["record_count"] == 2
+    assert client.calls == [("orders", initial), ("orders", first_cursor)]
+    assert clock.sleeps == [60]
+    with connect(database) as connection:
+        state = connection.execute(
+            "SELECT status, page_count, record_count, cursor_json FROM wb_collection_cursors"
+        ).fetchone()
+        typed_rows = connection.execute(
+            "SELECT COUNT(*) FROM wb_source_landing_rows"
+        ).fetchone()[0]
+    assert state["status"] == "complete"
+    assert state["page_count"] == 2
+    assert state["record_count"] == 2
+    assert state["cursor_json"] is None
+    assert typed_rows == 2
+
+    again = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+    assert again["status"] == "already_complete"
+    assert len(client.calls) == 2
+
+
+def test_order_feed_collection_reuses_snapshot_until_empty_page(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    snapshot = "2026-12-19T07:00:00Z"
+    first_request = {
+        "selectedPeriod": {
+            "start": "2026-12-18T00:00:00+03:00",
+            "end": "2026-12-19T00:00:00+03:00",
+        },
+        "pagination": {"offset": 0, "limit": 1},
+    }
+    second_request = {
+        **first_request,
+        "pagination": {
+            "snapshotTime": snapshot,
+            "offset": 1,
+            "limit": 1,
+        },
+    }
+    client.order_feed_pages = {
+        0: OrderFeedPage(
+            items=[order_feed_row()],
+            snapshot_time=snapshot,
+            currency="RUB",
+            next_offset=1,
+            request=first_request,
+        ),
+        1: OrderFeedPage(
+            items=[],
+            snapshot_time=snapshot,
+            currency="RUB",
+            next_offset=None,
+            request=second_request,
+        ),
+    }
+    clock = FakeClock()
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_analytics_order_feed",
+        account_scope="seller-main",
+        token_type="service",
+        db_path=database,
+        start="2026-12-18T00:00:00+03:00",
+        end="2026-12-19T00:00:00+03:00",
+        limit=1,
+        max_pages=5,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert result["status"] == "complete"
+    assert result["page_count"] == 2
+    assert result["record_count"] == 1
+    assert client.calls == [
+        ("order-feed", (0, None)),
+        ("order-feed", (1, snapshot)),
+    ]
+    assert clock.sleeps == [60]
+    with connect(database) as connection:
+        pages = connection.execute(
+            "SELECT snapshot_time, currency, page_offset FROM wb_order_feed_snapshots "
+            "ORDER BY page_offset"
+        ).fetchall()
+    assert [(row["snapshot_time"], row["currency"], row["page_offset"]) for row in pages] == [
+        (snapshot, "RUB", 0),
+        (snapshot, "RUB", 1),
+    ]
+
+
+def test_stock_collection_uses_offset_pagination_and_twenty_second_pacing(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    client.stock_pages = {
+        0: OffsetPage(items=[stock_row()], next_offset=1),
+        1: OffsetPage(items=[], next_offset=None),
+    }
+    clock = FakeClock()
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_analytics_wb_warehouses",
+        account_scope="seller-main",
+        token_type="analytics",
+        db_path=database,
+        limit=1,
+        max_pages=5,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert result["status"] == "complete"
+    assert result["record_count"] == 1
+    assert client.calls == [("wb-stocks", 0), ("wb-stocks", 1)]
+    assert clock.sleeps == [20]
+    with connect(database) as connection:
+        row = connection.execute(
+            "SELECT source_quantity, in_way_to_client, in_way_from_client "
+            "FROM wb_source_landing_rows"
+        ).fetchone()
+    assert tuple(row) == (17, 3, 1)
+
+
+def test_failed_api_request_is_paced_after_restart_and_cursor_is_preserved(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    client.failure_once = WildberriesAPIError(429, "/api/v1/supplier/orders", "rate limit exceeded")
+    clock = FakeClock()
+
+    with pytest.raises(WildberriesAPIError):
+        collect_wildberries_pages(
+            client,
+            source="wildberries_statistics_orders",
+            account_scope="seller-main",
+            token_type="personal",
+            db_path=database,
+            date_from=initial,
+            max_pages=1,
+            sleep_fn=clock.sleep,
+            now_fn=clock.now,
+        )
+
+    with connect(database) as connection:
+        state = connection.execute(
+            "SELECT status, cursor_json, last_request_at, last_fetched_at, last_error "
+            "FROM wb_collection_cursors"
+        ).fetchone()
+    assert state["status"] == "paused"
+    assert json.loads(state["cursor_json"]) == {"date_from": initial, "flag": 0}
+    assert state["last_request_at"] is not None
+    assert state["last_fetched_at"] is None
+    assert "429" in state["last_error"]
+
+    client.order_pages[initial] = CursorPage(items=[], next_date_from=None)
+    resumed = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+        sleep_fn=clock.sleep,
+        now_fn=clock.now,
+    )
+
+    assert resumed["status"] == "complete"
+    assert clock.sleeps == [60]
+
+
+def test_rate_limit_intervals_match_source_and_token_categories():
+    assert rate_limit_interval("wildberries_statistics_orders", "personal") == 60
+    assert rate_limit_interval("wildberries_statistics_orders", "base_with_secret") == 60
+    assert rate_limit_interval("wildberries_statistics_orders", "base") == 10800
+    assert rate_limit_interval("wildberries_statistics_sales", "base") == 7200
+    assert rate_limit_interval("wildberries_analytics_order_feed", "base") == 10800
+    assert rate_limit_interval("wildberries_analytics_wb_warehouses", "service") == 20
+    with pytest.raises(ValueError, match="not available"):
+        rate_limit_interval("wildberries_analytics_seller_warehouses", "base")
+
+
+def test_collection_summary_contains_aggregates_only(tmp_path):
+    database = tmp_path / "wbops.db"
+    client = FakeClient()
+    initial = "2026-12-18T00:00:00"
+    client.order_pages[initial] = CursorPage(items=[], next_date_from=None)
+
+    collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-private-alias",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+    )
+
+    summary = get_collection_summary(database)
+    rendered = json.dumps(summary)
+    assert summary["run_count"] == 1
+    assert summary["by_source"][0]["source"] == "wildberries_statistics_orders"
+    assert "seller-private-alias" not in rendered
+    assert initial not in rendered
+
+
+def test_collection_rejects_bad_scope_and_page_limit_before_network(tmp_path):
+    client = FakeClient()
+    with pytest.raises(ValueError, match="account-scope"):
+        collect_wildberries_pages(
+            client,
+            source="wildberries_statistics_orders",
+            account_scope="bad scope",
+            token_type="personal",
+            db_path=tmp_path / "wbops.db",
+            date_from="2026-12-18T00:00:00",
+        )
+    with pytest.raises(ValueError, match="max_pages"):
+        collect_wildberries_pages(
+            client,
+            source="wildberries_statistics_orders",
+            account_scope="seller-main",
+            token_type="personal",
+            db_path=tmp_path / "wbops.db",
+            date_from="2026-12-18T00:00:00",
+            max_pages=0,
+        )
+    assert client.calls == []
