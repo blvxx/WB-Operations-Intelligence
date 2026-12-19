@@ -15,6 +15,7 @@ Read this guide before editing code. This is a local-first marketplace operation
 - `src/wbops/`: Python package, CLI, canonical models, validation, imports, SQLite persistence, reconciliation, read-only API client and FastAPI endpoints.
 - `src/wbops/staging.py`: immutable raw API page staging, credential checks, source fingerprints and metadata listing.
 - `src/wbops/order_feed_staging.py`: account-scoped typed Order Feed landing and quarantine; this is source staging only and must not write canonical business tables.
+- `src/wbops/source_landing.py`: typed source landing for Statistics orders/sales and WB/seller stock reports; preserves provider-native field meanings and quarantines malformed rows.
 - `src/wbops/identity.py`: account-scoped product/warehouse identifier crosswalk registration, conflict checks and lookup.
 - `src/wbops/schema_drift.py`: bounded report-only inspection of staged provider field names and JSON types; never emit payload values.
 - `src/wbops/backup.py`: integrity-checked SQLite online backup and restore to a new path.
@@ -50,6 +51,8 @@ Raw provider staging and metadata-only inspection:
 ```bash
 wbops stage-wb --input data/wb-sales.json
 wbops stage-wb --input data/wb-order-feed.json --account-scope seller-main
+wbops stage-wb --input data/wb-orders.json --account-scope seller-main
+wbops stage-wb --input data/wb-stocks.json --account-scope seller-main
 wbops staging --source wildberries_statistics_sales --limit 50
 wbops status
 ```
@@ -76,8 +79,11 @@ Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller 
 - Schema-drift output may contain field names, coverage counts and JSON types only. Do not expose source values or treat undocumented fields as canonical mapping instructions.
 - Keep sampling limits explicit; never label a truncated or empty scan as a complete schema check.
 - Raw WB API pages in SQLite staging are not canonical sales/orders/stock rows. Staging is not synchronization.
-- Order Feed typed landing tables preserve source-specific fields, currency, snapshot and validation state only. Unknown statuses or invalid records must be quarantined, never coerced into canonical orders.
-- Keep Order Feed `sellerPrice` as source-native JSON with page currency provenance; never present it as settlement revenue or copy it to canonical sales amounts.
+- Typed source landing tables preserve provider-native identifiers, timestamps, statuses, prices and stock metrics only. They are not canonical orders, sales or physical stock.
+- Statistics Main Reports are preliminary. Keep `srid` and `saleID` separate; do not infer sale/return direction from an identifier prefix, and do not treat `forPay` or `priceWithDisc` as final settlement amounts.
+- Statistics dates retain the documented Moscow-time source strings; do not silently relabel them as UTC.
+- Stock `quantity` is source availability, not canonical `stock_snapshots.on_hand`. WB `inWayToClient` / `inWayFromClient` remain separate transit metrics. Never coerce these into physical stock.
+- Unknown field values and invalid required rows remain in raw payload / quarantine. Typed landing must never write canonical business tables or enable KPI/reconciliation calculations.
 - The WB adapter is read-only. Do not add order edits, supplies, pricing writes, campaign changes or other seller-side effects.
 - A stock balance is verifiable only when the source manifest confirms complete movements for the matching SKU/warehouse/time scope. If source coverage is incomplete, preserve `not_verifiable`; never infer a confirmed discrepancy from snapshots and sales alone.
 - Reconciliation uses the documented movement equation. Keep sales, returns, receipts, transfers and write-offs distinct.
