@@ -90,7 +90,7 @@ def _parse_retry_after(
             retry_at = retry_at.replace(tzinfo=UTC)
         current = now or datetime.now(UTC)
         if current.tzinfo is None or current.utcoffset() is None:
-            raise ValueError("now must be timezone-aware")
+            raise ValueError("now must be timezone-aware") from None
         seconds = (retry_at.astimezone(UTC) - current.astimezone(UTC)).total_seconds()
 
     if not math.isfinite(seconds):
