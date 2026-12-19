@@ -643,7 +643,7 @@ def collect_wildberries_pages(
                     raise
                 retry_now = now_fn()
                 if retry_now.tzinfo is None or retry_now.utcoffset() is None:
-                    raise ValueError("now_fn must return a timezone-aware datetime")
+                    raise ValueError("now_fn must return a timezone-aware datetime") from error
                 retry_not_before_at = (
                     retry_now.astimezone(UTC) + timedelta(seconds=delay)
                 ).isoformat(timespec="microseconds")
@@ -674,7 +674,7 @@ def collect_wildberries_pages(
         try:
             if source == "wildberries_statistics_orders":
                 page, fetched_at = fetch_page_with_retry(
-                    lambda: client.fetch_orders_page(cursor["date_from"], flag=flag)
+                    lambda date_from=cursor["date_from"]: client.fetch_orders_page(date_from, flag=flag)
                 )
                 items = page.items
                 next_cursor = (
@@ -693,7 +693,7 @@ def collect_wildberries_pages(
                 }
             elif source == "wildberries_statistics_sales":
                 page, fetched_at = fetch_page_with_retry(
-                    lambda: client.fetch_sales_page(cursor["date_from"], flag=flag)
+                    lambda date_from=cursor["date_from"]: client.fetch_sales_page(date_from, flag=flag)
                 )
                 items = page.items
                 next_cursor = (
@@ -712,12 +712,12 @@ def collect_wildberries_pages(
                 }
             elif is_order_feed:
                 page, fetched_at = fetch_page_with_retry(
-                    lambda: client.fetch_order_feed_page(
+                    lambda page_offset=int(cursor["offset"]), page_snapshot=cursor.get("snapshot_time"): client.fetch_order_feed_page(
                         params["start"],
                         params["end"],
-                        offset=int(cursor["offset"]),
+                        offset=page_offset,
                         limit=int(initial_limit),
-                        snapshot_time=cursor.get("snapshot_time"),
+                        snapshot_time=page_snapshot,
                         nm_ids=params["nm_ids"],
                         subject_ids=params["subject_ids"],
                         brand_names=params["brand_names"],
@@ -753,10 +753,10 @@ def collect_wildberries_pages(
                     else client.fetch_wb_stocks_page
                 )
                 page, fetched_at = fetch_page_with_retry(
-                    lambda: stock_method(
+                    lambda fetch=stock_method, page_offset=int(cursor["offset"]): fetch(
                         nm_ids=params["nm_ids"],
                         limit=int(initial_limit),
-                        offset=int(cursor["offset"]),
+                        offset=page_offset,
                     )
                 )
                 items = page.items
