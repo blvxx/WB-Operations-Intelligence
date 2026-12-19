@@ -34,6 +34,8 @@ COLLECTION_STATUSES = {
     "paused",
 }
 MAX_COLLECTION_PAGES = 500
+MAX_REQUEST_ATTEMPTS = 3
+MAX_RETRY_BACKOFF_SECONDS = 30
 
 COLLECTION_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS wb_collection_cursors (
@@ -50,6 +52,7 @@ CREATE TABLE IF NOT EXISTS wb_collection_cursors (
     last_page_sha256 TEXT,
     last_fetched_at TEXT,
     last_request_at TEXT,
+    retry_not_before_at TEXT,
     last_error TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -173,6 +176,10 @@ def _create_schema(db_path: str | Path | None) -> None:
         if "last_request_at" not in columns:
             connection.execute(
                 "ALTER TABLE wb_collection_cursors ADD COLUMN last_request_at TEXT"
+            )
+        if "retry_not_before_at" not in columns:
+            connection.execute(
+                "ALTER TABLE wb_collection_cursors ADD COLUMN retry_not_before_at TEXT"
             )
 
 
@@ -351,22 +358,33 @@ def _wait_until_allowed(
     last_request_at: str | None,
     interval_seconds: int,
     *,
+    retry_not_before_at: str | None = None,
     now_fn: Callable[[], datetime],
     sleep_fn: Callable[[float], None],
 ) -> datetime:
-    """Wait only for the remaining documented interval since the last request start."""
+    """Wait for both the documented request interval and any persisted Retry-After deadline."""
     now = now_fn()
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now_fn must return a timezone-aware datetime")
     now_utc = now.astimezone(UTC)
-    if last_request_at is None:
-        return now_utc
+    deadlines: list[datetime] = []
 
-    previous = datetime.fromisoformat(last_request_at.replace("Z", "+00:00"))
-    if previous.tzinfo is None or previous.utcoffset() is None:
-        raise ValueError("Stored collection request timestamp must include a timezone")
-    elapsed = (now_utc - previous.astimezone(UTC)).total_seconds()
-    remaining = max(0.0, interval_seconds - elapsed)
+    if last_request_at is not None:
+        previous = datetime.fromisoformat(last_request_at.replace("Z", "+00:00"))
+        if previous.tzinfo is None or previous.utcoffset() is None:
+            raise ValueError("Stored collection request timestamp must include a timezone")
+        deadlines.append(previous.astimezone(UTC) + timedelta(seconds=interval_seconds))
+
+    if retry_not_before_at is not None:
+        retry_deadline = datetime.fromisoformat(
+            retry_not_before_at.replace("Z", "+00:00")
+        )
+        if retry_deadline.tzinfo is None or retry_deadline.utcoffset() is None:
+            raise ValueError("Stored retry deadline must include a timezone")
+        deadlines.append(retry_deadline.astimezone(UTC))
+
+    deadline = max(deadlines) if deadlines else now_utc
+    remaining = max(0.0, (deadline - now_utc).total_seconds())
     if remaining:
         sleep_fn(remaining)
         now = now_fn()
@@ -374,6 +392,61 @@ def _wait_until_allowed(
             raise ValueError("now_fn must return a timezone-aware datetime")
         now_utc = now.astimezone(UTC)
     return now_utc
+
+
+def _record_retry_deadline(
+    db_path: str | Path | None,
+    *,
+    source: str,
+    account_scope: str,
+    query_sha256: str,
+    retry_not_before_at: str,
+) -> None:
+    """Persist the provider retry deadline so a restart cannot bypass Retry-After."""
+    with connect(db_path) as connection:
+        connection.execute(
+            """
+            UPDATE wb_collection_cursors
+            SET retry_not_before_at = ?, updated_at = ?
+            WHERE source = ? AND account_scope = ? AND query_sha256 = ?
+            """,
+            (
+                retry_not_before_at,
+                datetime.now(UTC).isoformat(timespec="seconds"),
+                source,
+                account_scope,
+                query_sha256,
+            ),
+        )
+
+
+def _clear_retry_deadline(
+    db_path: str | Path | None,
+    *,
+    source: str,
+    account_scope: str,
+    query_sha256: str,
+) -> None:
+    with connect(db_path) as connection:
+        connection.execute(
+            """
+            UPDATE wb_collection_cursors
+            SET retry_not_before_at = NULL
+            WHERE source = ? AND account_scope = ? AND query_sha256 = ?
+            """,
+            (source, account_scope, query_sha256),
+        )
+
+
+def _retry_delay_seconds(error: WildberriesAPIError, retry_index: int) -> float | None:
+    """Return bounded retry backoff for 429/5xx only; token pacing is applied separately."""
+    status_code = error.status_code
+    if status_code != 429 and not (
+        status_code is not None and 500 <= status_code <= 599
+    ):
+        return None
+    backoff = min(2**retry_index, MAX_RETRY_BACKOFF_SECONDS)
+    return max(backoff, error.retry_after_seconds or 0.0)
 
 
 def _save_state(
@@ -540,28 +613,69 @@ def collect_wildberries_pages(
     last_page_sha256 = state["last_page_sha256"]
     last_fetched_at = state["last_fetched_at"]
     last_request_at = state.get("last_request_at")
+    retry_not_before_at = state.get("retry_not_before_at")
     pages_this_run = 0
     status = "in_progress"
 
+    def fetch_page_with_retry(fetch_page: Callable[[], Any]) -> tuple[Any, str]:
+        nonlocal last_request_at, retry_not_before_at
+        for retry_index in range(MAX_REQUEST_ATTEMPTS):
+            request_started_at = _wait_until_allowed(
+                last_request_at,
+                interval,
+                retry_not_before_at=retry_not_before_at,
+                now_fn=now_fn,
+                sleep_fn=sleep_fn,
+            ).isoformat(timespec="seconds")
+            _record_request_start(
+                db_path,
+                source=source,
+                account_scope=account_scope,
+                query_sha256=query_sha256,
+                requested_at=request_started_at,
+            )
+            last_request_at = request_started_at
+            try:
+                page_result = fetch_page()
+            except WildberriesAPIError as error:
+                delay = _retry_delay_seconds(error, retry_index)
+                if delay is None:
+                    raise
+                retry_now = now_fn()
+                if retry_now.tzinfo is None or retry_now.utcoffset() is None:
+                    raise ValueError("now_fn must return a timezone-aware datetime")
+                retry_not_before_at = (
+                    retry_now.astimezone(UTC) + timedelta(seconds=delay)
+                ).isoformat(timespec="microseconds")
+                _record_retry_deadline(
+                    db_path,
+                    source=source,
+                    account_scope=account_scope,
+                    query_sha256=query_sha256,
+                    retry_not_before_at=retry_not_before_at,
+                )
+                if retry_index + 1 >= MAX_REQUEST_ATTEMPTS:
+                    raise
+                sleep_fn(delay)
+                continue
+
+            _clear_retry_deadline(
+                db_path,
+                source=source,
+                account_scope=account_scope,
+                query_sha256=query_sha256,
+            )
+            retry_not_before_at = None
+            return page_result, request_started_at
+
+        raise RuntimeError("Wildberries request retry loop ended unexpectedly")
+
     while pages_this_run < max_pages:
-        request_started_at = _wait_until_allowed(
-            last_request_at,
-            interval,
-            now_fn=now_fn,
-            sleep_fn=sleep_fn,
-        ).isoformat(timespec="seconds")
-        _record_request_start(
-            db_path,
-            source=source,
-            account_scope=account_scope,
-            query_sha256=query_sha256,
-            requested_at=request_started_at,
-        )
-        last_request_at = request_started_at
-        fetched_at = request_started_at
         try:
             if source == "wildberries_statistics_orders":
-                page = client.fetch_orders_page(cursor["date_from"], flag=flag)
+                page, fetched_at = fetch_page_with_retry(
+                    lambda: client.fetch_orders_page(cursor["date_from"], flag=flag)
+                )
                 items = page.items
                 next_cursor = (
                     {"date_from": page.next_date_from, "flag": flag}
@@ -578,7 +692,9 @@ def collect_wildberries_pages(
                     "note": "Preliminary operational data; do not use as final accounting totals.",
                 }
             elif source == "wildberries_statistics_sales":
-                page = client.fetch_sales_page(cursor["date_from"], flag=flag)
+                page, fetched_at = fetch_page_with_retry(
+                    lambda: client.fetch_sales_page(cursor["date_from"], flag=flag)
+                )
                 items = page.items
                 next_cursor = (
                     {"date_from": page.next_date_from, "flag": flag}
@@ -595,16 +711,18 @@ def collect_wildberries_pages(
                     "note": "Preliminary operational data; use itemized realization reports for finance.",
                 }
             elif is_order_feed:
-                page = client.fetch_order_feed_page(
-                    params["start"],
-                    params["end"],
-                    offset=int(cursor["offset"]),
-                    limit=int(initial_limit),
-                    snapshot_time=cursor.get("snapshot_time"),
-                    nm_ids=params["nm_ids"],
-                    subject_ids=params["subject_ids"],
-                    brand_names=params["brand_names"],
-                    tag_ids=params["tag_ids"],
+                page, fetched_at = fetch_page_with_retry(
+                    lambda: client.fetch_order_feed_page(
+                        params["start"],
+                        params["end"],
+                        offset=int(cursor["offset"]),
+                        limit=int(initial_limit),
+                        snapshot_time=cursor.get("snapshot_time"),
+                        nm_ids=params["nm_ids"],
+                        subject_ids=params["subject_ids"],
+                        brand_names=params["brand_names"],
+                        tag_ids=params["tag_ids"],
+                    )
                 )
                 if cursor["offset"] > 0 and page.snapshot_time != cursor.get("snapshot_time"):
                     raise WildberriesAPIError(
@@ -634,10 +752,12 @@ def collect_wildberries_pages(
                     if source == "wildberries_analytics_seller_warehouses"
                     else client.fetch_wb_stocks_page
                 )
-                page = stock_method(
-                    nm_ids=params["nm_ids"],
-                    limit=int(initial_limit),
-                    offset=int(cursor["offset"]),
+                page, fetched_at = fetch_page_with_retry(
+                    lambda: stock_method(
+                        nm_ids=params["nm_ids"],
+                        limit=int(initial_limit),
+                        offset=int(cursor["offset"]),
+                    )
                 )
                 items = page.items
                 next_cursor = {"offset": page.next_offset} if page.next_offset is not None else None
