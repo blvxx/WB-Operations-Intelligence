@@ -66,41 +66,55 @@ def get_source_status(db_path: str | Path | None = None) -> dict[str, Any]:
         "quarantined_count": 0,
         "last_fetched_at": None,
     })
+    typed_landings = dict(staging.get("typed_source_landings", {}))
+    typed_landings["wildberries_analytics_order_feed"] = {
+        "status": "typed_source_landing" if landing["snapshot_count"] else "not_landed",
+        "page_count": int(landing["snapshot_count"]),
+        "record_count": int(landing["record_count"]),
+        "validated_count": int(landing["validated_count"]),
+        "quarantined_count": int(landing["quarantined_count"]),
+        "last_fetched_at": landing["last_fetched_at"],
+    }
     sources = []
     for source in sorted(ALLOWED_SOURCES):
         staged = staged_by_source.get(source, {})
         page_count = int(staged.get("page_count", 0))
-        is_order_feed = source == "wildberries_analytics_order_feed"
-        landing_active = is_order_feed and landing["snapshot_count"] > 0
+        typed = typed_landings.get(source, {
+            "status": "not_landed",
+            "page_count": 0,
+            "record_count": 0,
+            "validated_count": 0,
+            "quarantined_count": 0,
+            "last_fetched_at": None,
+        })
+        typed_active = int(typed["page_count"]) > 0
         sources.append(
             {
                 "source": source,
                 "label": SOURCE_LABELS.get(source, source),
                 "status": (
                     "typed_source_landing"
-                    if landing_active
+                    if typed_active
                     else "staged_not_normalized" if page_count else "not_staged"
                 ),
                 "page_count": page_count,
                 "record_count": int(staged.get("record_count", 0)),
                 "last_fetched_at": staged.get("last_fetched_at"),
                 "landing_snapshot_count": (
-                    int(landing["snapshot_count"]) if is_order_feed else 0
+                    int(landing["snapshot_count"])
+                    if source == "wildberries_analytics_order_feed" else 0
                 ),
-                "landing_record_count": (
-                    int(landing["record_count"]) if is_order_feed else 0
-                ),
-                "landing_validated_count": (
-                    int(landing["validated_count"]) if is_order_feed else 0
-                ),
-                "landing_quarantined_count": (
-                    int(landing["quarantined_count"]) if is_order_feed else 0
-                ),
-                "landing_last_fetched_at": (
-                    landing["last_fetched_at"] if is_order_feed else None
-                ),
+                "landing_page_count": int(typed["page_count"]),
+                "landing_record_count": int(typed["record_count"]),
+                "landing_validated_count": int(typed["validated_count"]),
+                "landing_quarantined_count": int(typed["quarantined_count"]),
+                "landing_last_fetched_at": typed["last_fetched_at"],
             }
         )
+    landing_sources = [
+        source for source, item in typed_landings.items()
+        if int(item["page_count"]) > 0
+    ]
 
     return {
         "canonical_dataset": {
@@ -122,6 +136,7 @@ def get_source_status(db_path: str | Path | None = None) -> dict[str, Any]:
             "last_fetched_at": staging["last_fetched_at"],
             "sources": sources,
             "order_feed_landing": landing,
+            "typed_source_landings": typed_landings,
         },
         "identity_registry": get_identity_summary(db_path),
         "normalization": {
@@ -129,13 +144,8 @@ def get_source_status(db_path: str | Path | None = None) -> dict[str, Any]:
             "canonical_model_version": "2",
             "contract_state": "documented",
             "implementation_state": "not_implemented",
-            "source_landing_state": (
-                "partial" if landing["snapshot_count"] else "not_started"
-            ),
-            "source_landing_sources": (
-                ["wildberries_analytics_order_feed"]
-                if landing["snapshot_count"] else []
-            ),
+            "source_landing_state": "partial" if landing_sources else "not_started",
+            "source_landing_sources": sorted(landing_sources),
             "normalized_provider_rows": 0,
         },
     }
