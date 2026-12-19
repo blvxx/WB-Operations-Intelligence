@@ -28,7 +28,7 @@
 - [x] Persist account-scoped source, exact query/report window, cursor, request/fetch timestamps and raw page checksums in SQLite.
 - [x] Add bounded serial pagination for Statistics orders/sales, Order Feed and both stock reports; persist a page journal so replay after interruption does not double-count pages.
 - [x] Apply documented static request spacing by token type, pause on API failures and resume from the last confirmed cursor; stop on stalled/backward cursors or an Order Feed snapshot change.
-- [ ] Add Retry-After-aware automatic retries/backoff. Current collector deliberately does not retry failed requests; rerun the same command to resume after the documented interval.
+- [x] Add bounded HTTP 429 / 5xx retries with delta-seconds / HTTP-date `Retry-After`, exponential fallback, per-token interval enforcement and a persisted retry deadline for crash-safe resume.
 - [ ] Add data freshness and partial-sync warnings
 - [ ] Map only documented fields with explicit warehouse, currency and report-period semantics after the v1 contract gates are satisfied
 
