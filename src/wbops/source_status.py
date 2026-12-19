@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from wbops.db import connect, get_meta, init_db
 from wbops.collection import get_collection_summary
+from wbops.db import connect, get_meta, init_db
 from wbops.identity import get_identity_summary
 from wbops.staging import ALLOWED_SOURCES, get_staging_summary
 
