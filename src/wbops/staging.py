@@ -11,6 +11,7 @@ from typing import Any
 from wbops.db import connect, init_db
 from wbops.order_feed_staging import (
     create_order_feed_landing_schema,
+    get_order_feed_landing_summary,
     persist_order_feed_landing,
     prepare_order_feed_landing,
 )
@@ -228,6 +229,7 @@ def get_staging_summary(db_path: str | Path | None = None) -> dict[str, Any]:
             ORDER BY source
             """
         ).fetchall()
+        order_feed_landing = get_order_feed_landing_summary(connection)
 
     return {
         "page_count": int(totals["page_count"]),
@@ -242,6 +244,7 @@ def get_staging_summary(db_path: str | Path | None = None) -> dict[str, Any]:
             }
             for row in rows
         ],
+        "order_feed_landing": order_feed_landing,
     }
 
 
