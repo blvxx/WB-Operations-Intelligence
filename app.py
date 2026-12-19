@@ -20,6 +20,7 @@ source_status = get_source_status()
 canonical = source_status["canonical_dataset"]
 raw_staging = source_status["raw_api_staging"]
 normalization = source_status["normalization"]
+collection = source_status["collection"]
 
 st.subheader("Состояние источников данных")
 origin_labels = {
@@ -72,6 +73,26 @@ source_rows = [
 ]
 with st.expander("Детализация источников и канонических таблиц"):
     st.dataframe(pd.DataFrame(source_rows), use_container_width=True, hide_index=True)
+    collection_rows = [
+        {
+            "Источник": item["source"],
+            "Состояние": item["status"],
+            "Проходов": item["run_count"],
+            "Страниц": item["page_count"],
+            "Записей": item["record_count"],
+            "Последняя попытка": item["last_fetched_at"] or "—",
+        }
+        for item in collection["by_source"]
+    ]
+    if collection_rows:
+        st.caption("История управляемой пагинации WB API")
+        st.dataframe(
+            pd.DataFrame(collection_rows),
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.caption("Управляемая пагинация WB API ещё не запускалась.")
     table_labels = {
         "products": "Товары",
         "sales": "Продажи и возвраты",
