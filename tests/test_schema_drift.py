@@ -10,7 +10,9 @@ from wbops.schema_drift import DOCUMENTED_FIELDS, get_schema_drift
 from wbops.staging import stage_wb_export
 
 
-def _stage(path, database, *, items, source="wildberries_statistics_sales"):
+def _stage(
+    path, database, *, items, source="wildberries_statistics_sales", account_scope=None
+):
     payload = {
         "source": source,
         "fetched_at": "2026-12-18T10:00:00+00:00",
@@ -24,7 +26,7 @@ def _stage(path, database, *, items, source="wildberries_statistics_sales"):
             currency="RUB",
         )
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    return stage_wb_export(path, database)
+    return stage_wb_export(path, database, account_scope=account_scope)
 
 
 def test_schema_drift_reports_unknown_fields_and_type_variations_without_values(tmp_path):
@@ -166,6 +168,7 @@ def test_order_feed_schema_drift_reports_documented_fields_without_values(tmp_pa
         export,
         database,
         source="wildberries_analytics_order_feed",
+        account_scope="seller-main",
         items=[
             {
                 "srid": private_srid,
