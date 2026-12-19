@@ -660,6 +660,9 @@ def collect_wildberries_pages(
                 sleep_fn(delay)
                 continue
 
+            completed_at = now_fn()
+            if completed_at.tzinfo is None or completed_at.utcoffset() is None:
+                raise ValueError("now_fn must return a timezone-aware datetime")
             _clear_retry_deadline(
                 db_path,
                 source=source,
@@ -667,7 +670,7 @@ def collect_wildberries_pages(
                 query_sha256=query_sha256,
             )
             retry_not_before_at = None
-            return page_result, request_started_at
+            return page_result, completed_at.astimezone(UTC).isoformat(timespec="seconds")
 
         raise RuntimeError("Wildberries request retry loop ended unexpectedly")
 
@@ -965,6 +968,8 @@ def _latest_run_health(
             health_status = "unknown"
             warning_codes.append("no_successful_fetch_timestamp")
 
+    if freshness == "stale" and "stale_data" not in warning_codes:
+        warning_codes.append("stale_data")
     if fetched_at is not None and fetched_at > now:
         warning_codes.append("fetch_timestamp_in_future")
 
