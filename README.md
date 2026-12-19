@@ -260,4 +260,4 @@ Staging limits exports to 100 MiB and pages to 250,000 records, rejects non-stan
 
 ### Verification
 
-Latest CI on Python 3.11 and 3.12: **111 tests passed**, Ruff clean. The automated suite covers raw-page staging and deduplication, source/credential validation, malformed API responses and parameters, normalized import quality, transactional safety and reconciliation result semantics. See [CI runs](https://github.com/blvxx/WB-Operations-Intelligence/actions).
+Latest CI on Python 3.11 and 3.12: **177 tests passed on each version**, Ruff clean. The suite also covers rate-limit-aware retry state, interrupted/resumed collection, page-budget warnings and stale-data detection. SQLite backup/restore passes on Windows. See [CI runs](https://github.com/blvxx/WB-Operations-Intelligence/actions).
