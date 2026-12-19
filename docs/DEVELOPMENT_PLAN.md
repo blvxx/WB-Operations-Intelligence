@@ -28,7 +28,7 @@
 - [x] Respect documented static request intervals by token category; the collector stores request-start timestamps before network I/O and waits only for the remaining interval after resume.
 - [x] Persist source/account/query window, cursor, last request/fetch time and raw page checksum. A page journal makes a replay safe if the process stops after raw staging but before cursor update.
 - [x] Pause on API failures, resume from the last confirmed cursor, and detect backward/repeated cursors or changed Order Feed snapshots.
-- [ ] Add Retry-After-aware automatic retries/backoff. Current behavior is deliberately no-auto-retry; operators rerun the same command after the documented interval.
+- [x] Add bounded HTTP 429 / 5xx retries (three attempts maximum), parse both `Retry-After` formats, apply token-specific pacing to every attempt and persist the retry deadline so restarts cannot retry early.
 - [x] Keep API calls read-only and tests fixture/mock based by default.
 
 ## P3 — operational analytics quality
