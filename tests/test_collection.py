@@ -280,7 +280,7 @@ def test_stock_collection_uses_offset_pagination_and_twenty_second_pacing(tmp_pa
         client,
         source="wildberries_analytics_wb_warehouses",
         account_scope="seller-main",
-        token_type="analytics",
+        token_type="personal",
         db_path=database,
         limit=1,
         max_pages=5,
@@ -329,7 +329,7 @@ def test_failed_api_request_is_paced_after_restart_and_cursor_is_preserved(tmp_p
     assert json.loads(state["cursor_json"]) == {"date_from": initial, "flag": 0}
     assert state["last_request_at"] is not None
     assert state["last_fetched_at"] is None
-    assert "429" in state["last_error"]
+    assert "rate limit exceeded" in state["last_error"]
 
     client.order_pages[initial] = CursorPage(items=[], next_date_from=None)
     resumed = collect_wildberries_pages(
