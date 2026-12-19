@@ -577,3 +577,28 @@ def test_order_feed_snapshot_change_pauses_without_advancing_cursor(tmp_path):
     assert state["page_count"] == 1
     assert state["record_count"] == 1
     assert raw_pages == 1
+
+
+
+def test_statistics_cursor_comparison_handles_offset_and_moscow_naive_timestamp(tmp_path):
+    client = FakeClient()
+    database = tmp_path / "wbops.db"
+    initial = "2026-12-18T12:00:00+03:00"
+    next_cursor = "2026-12-18T12:30:00"
+    client.order_pages[initial] = CursorPage(
+        items=[stats_order("mixed-timezone-order")],
+        next_date_from=next_cursor,
+    )
+
+    result = collect_wildberries_pages(
+        client,
+        source="wildberries_statistics_orders",
+        account_scope="seller-main",
+        token_type="personal",
+        db_path=database,
+        date_from=initial,
+        max_pages=1,
+    )
+
+    assert result["status"] == "limit_reached"
+    assert result["next_cursor"] == {"date_from": next_cursor, "flag": 0}
