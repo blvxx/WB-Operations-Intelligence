@@ -772,14 +772,9 @@ def collect_wildberries_pages(
 
 
 def get_collection_summary(db_path: str | Path | None = None) -> dict[str, Any]:
-    """Return cursor counts by source/status, never query filters or row identifiers."""
-    init_db(db_path)
+    """Return aggregate collection counts only; omit queries, cursors and account aliases."""
+    _create_schema(db_path)
     with connect(db_path) as connection:
-        exists = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'wb_collection_cursors'"
-        ).fetchone()
-        if exists is None:
-            return {"run_count": 0, "by_source": []}
         totals = connection.execute(
             "SELECT COUNT(*) AS run_count FROM wb_collection_cursors"
         ).fetchone()
