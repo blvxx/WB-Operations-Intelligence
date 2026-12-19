@@ -754,7 +754,7 @@ def test_collection_summary_marks_page_budget_as_partial(tmp_path):
     assert latest["warning_codes"] == ["page_budget_reached"]
 
 
-def test_collection_summary_marks_old_in_progress_run_as_interrupted(tmp_path):
+def test_collection_summary_marks_old_in_progress_run_as_interrupted(tmp_path, monkeypatch):
     database = tmp_path / "wbops.db"
     client = FakeClient()
     initial = "2026-12-18T00:00:00"
@@ -765,35 +765,24 @@ def test_collection_summary_marks_old_in_progress_run_as_interrupted(tmp_path):
     )
     clock = FakeClock()
 
-    def interrupt(*args, **kwargs):
-        raise KeyboardInterrupt("simulated stop")
-
     import wbops.collection as collection
 
-    original_save = collection._save_state
+    def interrupt_after_page_record(*args, **kwargs):
+        raise KeyboardInterrupt("simulated process termination")
 
-    def interrupt_after_record(*args, **kwargs):
-        if kwargs.get("status") == "limit_reached":
-            raise KeyboardInterrupt("simulated stop after page")
-        return original_save(*args, **kwargs)
-
-    # The page is recorded before the cursor checkpoint, leaving a recoverable
-    # in-progress journal just as it would be after an abrupt process stop.
-    from unittest.mock import patch
-
-    with patch("wbops.collection._save_state", side_effect=interrupt_after_record):
-        with pytest.raises(KeyboardInterrupt):
-            collect_wildberries_pages(
-                client,
-                source="wildberries_statistics_orders",
-                account_scope="seller-main",
-                token_type="personal",
-                db_path=database,
-                date_from=initial,
-                max_pages=1,
-                sleep_fn=clock.sleep,
-                now_fn=clock.now,
-            )
+    monkeypatch.setattr(collection, "_save_state", interrupt_after_page_record)
+    with pytest.raises(KeyboardInterrupt):
+        collect_wildberries_pages(
+            client,
+            source="wildberries_statistics_orders",
+            account_scope="seller-main",
+            token_type="personal",
+            db_path=database,
+            date_from=initial,
+            max_pages=1,
+            sleep_fn=clock.sleep,
+            now_fn=clock.now,
+        )
 
     summary = get_collection_summary(
         database,
