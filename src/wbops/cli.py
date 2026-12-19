@@ -12,6 +12,7 @@ from typing import Any
 from wbops.analytics import get_reconciliation, get_stock_risks
 from wbops.backup import backup_database, restore_database
 from wbops.collection import collect_wildberries_pages, get_collection_summary
+from wbops.collection_audit import audit_collection_integrity
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.demo import load_demo
 from wbops.identity import (
@@ -79,6 +80,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=100,
         help="Maximum number of pages to show (1-500; default: 100)",
+    )
+    audit_parser = subparsers.add_parser(
+        "collection-audit",
+        help="Verify collection journal, raw-page checksums, counters and cursor continuity",
+    )
+    audit_parser.add_argument(
+        "--source", choices=sorted(ALLOWED_SOURCES),
+        help="Audit only this Wildberries source",
     )
     identity_parser = subparsers.add_parser(
         "identity", help="Register, resolve and inspect external identifier crosswalks"
@@ -462,6 +471,14 @@ def main() -> None:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
 
+    if args.command == "collection-audit":
+        try:
+            result = audit_collection_integrity(args.db, source=args.source)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
     db_path = Path(args.db)
     init_db(db_path)
     if args.command == "identity":
@@ -488,6 +505,7 @@ def main() -> None:
         result = get_summary(db_path)
         result["api_staging"] = get_staging_summary(db_path)
         result["collection"] = get_collection_summary(db_path)
+        result["collection_audit"] = audit_collection_integrity(db_path)
         result["identity_registry"] = get_identity_summary(db_path)
     elif args.command == "reconcile":
         result = get_reconciliation(db_path)

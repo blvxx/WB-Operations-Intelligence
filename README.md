@@ -261,3 +261,22 @@ Staging limits exports to 100 MiB and pages to 250,000 records, rejects non-stan
 ### Verification
 
 Latest CI on Python 3.11 and 3.12: **177 tests passed on each version**, Ruff clean. The suite also covers rate-limit-aware retry state, interrupted/resumed collection, page-budget warnings and stale-data detection. SQLite backup/restore passes on Windows. See [CI runs](https://github.com/blvxx/WB-Operations-Intelligence/actions).
+
+
+## Collection journal integrity audit
+
+The read-only collection audit checks that persisted cursor counters agree with the
+page journal, every journal entry matches its raw staging metadata, saved payloads
+still reproduce their SHA-256 page identity, and adjacent pages form a continuous
+cursor chain. It is available through:
+
+```bash
+wbops collection-audit
+wbops collection-audit --source wildberries_statistics_orders
+```
+
+The same aggregate-only report is available from `wbops status`, the dashboard source
+details, and `GET /api/v1/collection-audit`. The report does not expose account
+aliases, query parameters, checksums, or seller payloads. It does not invent an
+expected marketplace-wide total where the API provides none, and it does not claim
+that mutable stock offset pages form one atomic snapshot.

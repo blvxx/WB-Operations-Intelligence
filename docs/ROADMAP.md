@@ -30,6 +30,7 @@
 - [x] Apply documented static request spacing by token type, pause on API failures and resume from the last confirmed cursor; stop on stalled/backward cursors or an Order Feed snapshot change.
 - [x] Add bounded HTTP 429 / 5xx retries with delta-seconds / HTTP-date `Retry-After`, exponential fallback, per-token interval enforcement and a persisted retry deadline for crash-safe resume.
 - [x] Add per-source latest-run health, page-budget/paused/stalled/interrupted warnings and stale-data detection based on last successful staging timestamp; expose only aggregates and make the 24-hour default an explicit operational heuristic.
+- [x] Add a read-only collection journal audit for page/raw metadata agreement, payload checksum integrity, cursor-chain continuity and persisted counter consistency; do not infer unavailable provider totals.
 - [ ] Map only documented fields with explicit warehouse, currency and report-period semantics after the v1 contract gates are satisfied
 
 ## Operations and recovery — P0 (in progress)

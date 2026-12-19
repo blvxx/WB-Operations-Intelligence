@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Query
 
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
+from wbops.collection_audit import audit_collection_integrity
 from wbops.db import get_summary, init_db
 from wbops.schema_drift import get_schema_drift
 from wbops.source_status import get_source_status
@@ -58,6 +59,12 @@ def reconciliation() -> dict:
 def source_staging() -> dict:
     """Expose counts and freshness only; raw seller payloads remain local."""
     return get_staging_summary()
+
+
+@app.get("/api/v1/collection-audit")
+def collection_audit() -> dict:
+    """Audit local collection journals without returning raw seller data."""
+    return audit_collection_integrity()
 
 
 @app.get("/api/v1/source-status")

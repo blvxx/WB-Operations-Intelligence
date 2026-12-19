@@ -35,6 +35,7 @@
 
 - [ ] Expand reconciliation coverage tests for partial periods, transfers, returns, write-offs and missing opening/closing snapshots.
 - [x] Add per-source collection health and data-freshness warnings: partial page walks, paused/stalled cursors, likely interrupted runs and completed runs older than the 24-hour operational threshold. Keep the summary aggregate-only and explicitly separate source fetch freshness from normalization (which remains unimplemented).
+- [x] Add a read-only collection audit for journal counters, raw staging metadata, recomputed page checksums, API cursor markers and continuity between consecutive pages. Provider-wide totals remain unasserted when unavailable.
 - [ ] Add KPI formula documentation for sales, returns, stock cover and risk signals.
 - [ ] Clearly mark non-accounting estimates and source limitations in dashboard exports.
 - [ ] Add health/readiness and structured logs without exposing tokens or raw customer records.

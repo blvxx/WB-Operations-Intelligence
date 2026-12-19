@@ -6,11 +6,17 @@ import pandas as pd
 import streamlit as st
 
 from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
+from wbops.collection_audit import audit_collection_integrity
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.source_status import get_source_status
 
 st.set_page_config(page_title="WB Operations Intelligence", page_icon="📦", layout="wide")
 init_db()
+
+
+@st.cache_data(ttl=60)
+def _collection_audit_report():
+    return audit_collection_integrity()
 
 st.title("WB Operations Intelligence")
 st.caption("Локальная операционная аналитика · Demo mode / CSV import")
@@ -21,6 +27,7 @@ canonical = source_status["canonical_dataset"]
 raw_staging = source_status["raw_api_staging"]
 normalization = source_status["normalization"]
 collection = source_status["collection"]
+collection_audit = _collection_audit_report()
 
 st.subheader("Состояние источников данных")
 origin_labels = {
@@ -99,6 +106,18 @@ if collection_warnings:
     st.warning(
         "Контроль синхронизации: " + "; ".join(collection_warnings)
     )
+if collection_audit["issue_count"]:
+    st.warning(
+        "Аудит журнала выгрузки: найдено "
+        f"{collection_audit['issue_count']} несоответствий. "
+        "Подробности доступны в детализации источников."
+    )
+elif collection_audit["run_count"]:
+    st.caption(
+        "Аудит журнала: проверено "
+        f"{collection_audit['checked_page_count']} страниц, "
+        "ошибок согласованности не найдено."
+    )
 
 source_rows = [
     {
@@ -150,6 +169,46 @@ with st.expander("Детализация источников и канонич�
         )
     else:
         st.caption("Управляемая пагинация WB API ещё не запускалась.")
+
+    st.caption(
+        "Аудит проверяет локальную цепочку курсоров, счётчики, raw-страницы и SHA-256. "
+        "Он не подменяет сверку с внешним общим количеством записей: WB не для всех "
+        "источников публикует такой итог, а offset-выгрузка остатков не считается "
+        "атомарным снимком."
+    )
+    audit_source_rows = [
+        {
+            "Источник": source_names.get(item["source"], item["source"]),
+            "Проходов": item["run_count"],
+            "Неполных проходов": item["incomplete_run_count"],
+            "Проверено страниц": item["checked_page_count"],
+            "Проверено записей": item["checked_record_count"],
+            "Несоответствий": item["issue_count"],
+        }
+        for item in collection_audit["by_source"]
+    ]
+    if audit_source_rows:
+        st.dataframe(
+            pd.DataFrame(audit_source_rows),
+            use_container_width=True,
+            hide_index=True,
+        )
+    audit_issue_rows = [
+        {
+            "Источник": source_names.get(item["source"], item["source"]),
+            "Код проверки": item["code"],
+            "Количество": item["count"],
+        }
+        for item in collection_audit["issues"]
+    ]
+    if audit_issue_rows:
+        st.dataframe(
+            pd.DataFrame(audit_issue_rows),
+            use_container_width=True,
+            hide_index=True,
+        )
+    elif collection_audit["run_count"]:
+        st.caption("Ошибок целостности журнала не обнаружено.")
     table_labels = {
         "products": "Товары",
         "sales": "Продажи и возвраты",

@@ -17,6 +17,7 @@ Read this guide before editing code. This is a local-first marketplace operation
 - `src/wbops/order_feed_staging.py`: account-scoped typed Order Feed landing and quarantine; this is source staging only and must not write canonical business tables.
 - `src/wbops/source_landing.py`: typed source landing for Statistics orders/sales and WB/seller stock reports; preserves provider-native field meanings and quarantines malformed rows.
 - `src/wbops/collection.py`: bounded serial pagination, token-specific pacing, cursor state, checksum page journal and aggregate collection status.
+- `src/wbops/collection_audit.py`: read-only audit of query metadata, page checksums, raw-stage consistency, cursor chains and persisted counters; reports aggregate codes only.
 - `src/wbops/identity.py`: account-scoped product/warehouse identifier crosswalk registration, conflict checks and lookup.
 - `src/wbops/schema_drift.py`: bounded report-only inspection of staged provider field names and JSON types; never emit payload values.
 - `src/wbops/backup.py`: integrity-checked SQLite online backup and restore to a new path.
@@ -56,6 +57,7 @@ wbops stage-wb --input data/wb-orders.json --account-scope seller-main
 wbops stage-wb --input data/wb-stocks.json --account-scope seller-main
 wbops wb-collect --source wildberries_statistics_orders --date-from "2026-12-01T00:00:00" --account-scope seller-main --token-type personal --max-pages 20
 wbops staging --source wildberries_statistics_sales --limit 50
+wbops collection-audit
 wbops status
 ```
 
@@ -89,6 +91,7 @@ Use `.env.example` for local configuration. Never commit `WB_API_TOKEN`, seller 
 - The WB adapter and `wbops wb-collect` are read-only. Collect pages serially; never parallelize requests or exceed the documented static interval for the declared token type.
 - Collection progress is scoped by source, non-secret account alias and exact query. Re-running the same query resumes; `--restart` resets only its collection journal, not raw staging pages. Public status must select the latest query per source without exposing query parameters, hashes or account aliases.
 - Persist request-start time before every network call. Keep page-level checksum journaling so a crash after staging but before cursor checkpoint cannot double-count a replay.
+- Keep the collection audit read-only: compare cursor counters to page journal totals, raw staging metadata and recomputed page identities; validate provider cursor markers and journal continuity. Never infer a provider-wide total where none is supplied, and never describe mutable stock offset pages as an atomic snapshot.
 - Keep Order Feed `snapshotTime` identical across all offsets; stop/quarantine the walk if the provider returns a changed snapshot. Stop Statistics if its cursor repeats or moves backwards.
 - In `wbops wb-collect`, retry only HTTP 429 and 5xx (three total attempts maximum); parse `Retry-After`, enforce the documented token/method interval before every attempt, and persist the next retry deadline with the cursor. Do not retry timeouts, transport failures or other 4xx responses automatically.
 - The WB adapter and `wbops wb-collect` must not add order edits, supplies, pricing writes, campaign changes or other seller-side effects.
