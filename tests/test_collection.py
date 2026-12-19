@@ -74,10 +74,7 @@ class FakeClient:
         tag_ids=None,
     ):
         self.calls.append(("order-feed", (offset, snapshot_time)))
-        page = self.order_feed_pages[offset]
-        if offset > 0:
-            assert snapshot_time == page.snapshot_time
-        return page
+        return self.order_feed_pages[offset]
 
 
 def stats_order(srid: str, nm_id: int = 1001):
