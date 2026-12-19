@@ -58,7 +58,12 @@ def _reject_non_finite_json_constant(value: str) -> None:
     raise ValueError(f"Non-standard JSON numeric constant {value!r} is not allowed")
 
 
-def stage_wb_export(\n    input_file: str | Path,\n    db_path: str | Path | None = None,\n    *,\n    account_scope: str | None = None,\n) -> dict[str, Any]:
+def stage_wb_export(
+    input_file: str | Path,
+    db_path: str | Path | None = None,
+    *,
+    account_scope: str | None = None,
+) -> dict[str, Any]:
     """Store one CLI JSON export as an immutable, checksum-addressed staging page.
 
     The checksum covers the stable page identity (source, request and item records),
