@@ -207,8 +207,10 @@ def audit_collection_integrity(
             run_source = cursor_row["source"]
             issue_counts: Counter[str] = Counter()
 
-            def add_issue(code: str, count: int = 1) -> None:
-                issue_counts[code] += count
+            def add_issue(
+                code: str, count: int = 1, counter: Counter[str] = issue_counts
+            ) -> None:
+                counter[code] += count
 
             query = _decode_json(cursor_row["query_json"])
             parameters: dict[str, Any] = {}
@@ -375,7 +377,7 @@ def audit_collection_integrity(
                 ):
                     add_issue("cursor_chain_start_mismatch")
 
-                for previous, current in zip(parsed_pages, parsed_pages[1:]):
+                for previous, current in zip(parsed_pages, parsed_pages[1:], strict=False):
                     previous_after = previous["after"]
                     current_before = current["before"]
                     if (
