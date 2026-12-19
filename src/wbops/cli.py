@@ -11,8 +11,8 @@ from typing import Any
 
 from wbops.analytics import get_reconciliation, get_stock_risks
 from wbops.backup import backup_database, restore_database
-from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.collection import collect_wildberries_pages, get_collection_summary
+from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.demo import load_demo
 from wbops.identity import (
     get_identity_summary,
