@@ -51,6 +51,55 @@ st.caption(
     f"Последняя загрузка: {canonical['loaded_at'] or '—'}"
 )
 
+source_names = {
+    "wildberries_statistics_orders": "Statistics · заказы",
+    "wildberries_statistics_sales": "Statistics · продажи",
+    "wildberries_analytics_wb_warehouses": "Остатки на складах WB",
+    "wildberries_analytics_seller_warehouses": "Остатки на складах продавца",
+    "wildberries_analytics_order_feed": "Order Feed",
+}
+health_labels = {
+    "healthy": "Завершено",
+    "stale": "Устарело",
+    "partial": "Частично · лимит страниц",
+    "paused": "Приостановлено",
+    "stalled": "Курсор не продвинулся",
+    "in_progress": "Выполняется",
+    "interrupted": "Возможно, прервано",
+    "unknown": "Неизвестно",
+}
+freshness_labels = {
+    "fresh": "Свежие данные",
+    "stale": "Устарели",
+    "unknown": "Нет успешного получения",
+}
+warning_labels = {
+    "page_budget_reached": "достигнут лимит страниц — остались страницы для продолжения",
+    "collection_paused": "выгрузка остановилась из-за ошибки",
+    "cursor_stalled": "курсор источника повторился или пошёл назад",
+    "collection_in_progress": "выгрузка ещё не завершена",
+    "collection_may_be_interrupted": "выгрузка давно не обновлялась и могла прерваться",
+    "stale_data": "последняя успешная выгрузка старше порога свежести",
+    "no_successful_fetch_timestamp": "нет времени успешного получения страницы",
+    "fetch_timestamp_in_future": "время последнего получения находится в будущем",
+}
+collection_warnings = []
+for item in collection["latest_by_source"]:
+    messages = [
+        warning_labels[code]
+        for code in item["warning_codes"]
+        if code in warning_labels
+    ]
+    if messages:
+        collection_warnings.append(
+            f"{source_names.get(item['source'], item['source'])}: "
+            + ", ".join(messages)
+        )
+if collection_warnings:
+    st.warning(
+        "Контроль синхронизации: " + "; ".join(collection_warnings)
+    )
+
 source_rows = [
     {
         "Источник": item["label"],
@@ -75,17 +124,25 @@ with st.expander("Детализация источников и канонич�
     st.dataframe(pd.DataFrame(source_rows), use_container_width=True, hide_index=True)
     collection_rows = [
         {
-            "Источник": item["source"],
-            "Состояние": item["status"],
-            "Проходов": item["run_count"],
+            "Источник": source_names.get(item["source"], item["source"]),
+            "Состояние прохода": health_labels.get(item["health_status"], item["health_status"]),
+            "Свежесть": freshness_labels.get(item["freshness_status"], item["freshness_status"]),
             "Страниц": item["page_count"],
             "Записей": item["record_count"],
-            "Последняя попытка": item["last_fetched_at"] or "—",
+            "Есть продолжение": "Да" if item["has_more_pages"] else "Нет",
+            "Последнее получение": item["last_fetched_at"] or "—",
+            "Возраст, ч": (
+                round(item["age_seconds"] / 3600, 1)
+                if item["age_seconds"] is not None else "—"
+            ),
         }
-        for item in collection["by_source"]
+        for item in collection["latest_by_source"]
     ]
     if collection_rows:
-        st.caption("История управляемой пагинации WB API")
+        st.caption(
+            "Последний проход по каждому источнику. Порог устаревания — 24 часа "
+            "(операционный ориентир, не SLA Wildberries)."
+        )
         st.dataframe(
             pd.DataFrame(collection_rows),
             use_container_width=True,
