@@ -8,7 +8,6 @@ from wbops.collection_audit import audit_collection_integrity
 from wbops.db import connect
 from wbops.providers.wildberries import CursorPage
 
-
 INITIAL_CURSOR = "2026-12-18T00:00:00"
 NEXT_CURSOR = "2026-12-18T12:00:00"
 
