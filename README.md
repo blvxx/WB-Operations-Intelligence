@@ -25,7 +25,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Explicit `not_verifiable` result when the source manifest does not confirm complete movements or two stock snapshots are unavailable.
 - Streamlit dashboard and read-only FastAPI endpoints.
 - Read-only Wildberries API client for one-page orders, sales/returns and current stock exports; token stays in the local environment.
-- `wbops wb-collect` runs bounded, sequential page walks with persisted cursors, per-token pacing, resumable checkpoints and checksum-backed page journaling.
+- `wbops wb-collect` runs bounded, sequential page walks with persisted cursors, per-token pacing, up to three total attempts for HTTP 429 / 5xx, `Retry-After` support and a SQLite-persisted retry deadline, resumable checkpoints and checksum-backed page journaling.
 - Idempotent `wbops stage-wb` command that stores immutable raw export pages in SQLite with SHA-256, source, request parameters and fetch time; pass `--account-scope` to also create a typed, source-native landing for Statistics and stock rows.
 - `wbops staging` lists staged-page metadata by source (request parameters, fetch/import times, row count and SHA-256) without printing raw order, sales or stock records.
 - Order Feed pages are landed into `wb_order_feed_snapshots` and `wb_order_feed_items` with a required non-secret account scope. Provider status values and money remain source-native; unknown statuses and malformed required fields are quarantined while the raw page is preserved.
