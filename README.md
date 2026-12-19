@@ -28,7 +28,7 @@ WB Operations Intelligence turns normalized orders, sales, returns, stock snapsh
 - Idempotent `wbops stage-wb` command that stores raw export pages in SQLite with SHA-256, source, request parameters and fetch time; no premature field normalization.
 - `wbops staging` lists staged-page metadata by source (request parameters, fetch/import times, row count and SHA-256) without printing raw order, sales or stock records.
 - Order Feed pages can additionally be landed into `wb_order_feed_snapshots` and `wb_order_feed_items` with an explicit non-secret account scope. Provider status values and money remain source-native; unknown statuses and malformed required fields are quarantined while the raw page is preserved.
-- The dashboard and `GET /api/v1/source-status` distinguish synthetic data, CSV imports, raw API staging, normalized canonical tables and missing data.
+- The dashboard and `GET /api/v1/source-status` distinguish synthetic data, CSV imports, raw API staging, Order Feed typed landing, canonical tables and missing data. The Order Feed view exposes aggregate validated/quarantined counts only; it never exposes order IDs or raw items.
 - Bounded schema-drift diagnostics compare observed raw API field names and JSON types with the documented source contract; no raw values are returned.
 - Account-scoped product / warehouse identifier registries preserve provider IDs without conflating seller articles, NM IDs, size IDs, barcodes or warehouse display names.
 - Regression tests prove that raw API staging and malformed exports cannot mutate accepted canonical tables or dataset provenance.
