@@ -59,5 +59,16 @@ jobs:
           pip install -e ".[dev]"
       - name: Lint backup module and tests
         run: ruff check src/wbops/backup.py tests/test_backup.py
+      - name: Prepare Windows test report
+        run: New-Item -ItemType Directory -Force -Path test-results | Out-Null
+        shell: pwsh
       - name: Test SQLite backup/restore on Windows
-        run: pytest tests/test_backup.py -q
+        run: pytest tests/test_backup.py -q --junitxml=test-results/wb-windows-backup-junit.xml
+      - name: Upload Windows backup test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wb-operations-windows-backup-junit
+          path: test-results/wb-windows-backup-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
