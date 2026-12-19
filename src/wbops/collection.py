@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS wb_collection_pages (
 
 CREATE INDEX IF NOT EXISTS idx_wb_collection_pages_query
     ON wb_collection_pages(source, account_scope, query_sha256, fetched_at);
-""
+"""
 
 
 def _canonical_json(value: Any) -> str:
