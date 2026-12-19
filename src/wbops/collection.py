@@ -7,7 +7,7 @@ import json
 import tempfile
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -136,9 +136,14 @@ def _cursor_advances(
             next_dt = datetime.fromisoformat(next_value.replace("Z", "+00:00"))
         except ValueError:
             return False
-        if (current_dt.tzinfo is None) != (next_dt.tzinfo is None):
-            return False
-        return next_dt > current_dt
+        # Main Reports date/dateFrom values use Moscow time (UTC+03:00) when
+        # the provider omits an explicit offset. Convert both to UTC for comparison.
+        moscow = timezone(timedelta(hours=3))
+        if current_dt.tzinfo is None:
+            current_dt = current_dt.replace(tzinfo=moscow)
+        if next_dt.tzinfo is None:
+            next_dt = next_dt.replace(tzinfo=moscow)
+        return next_dt.astimezone(UTC) > current_dt.astimezone(UTC)
     if "offset" in current and "offset" in following:
         return int(following["offset"]) > int(current["offset"])
     return following != current
