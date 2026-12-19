@@ -8,6 +8,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -711,19 +712,19 @@ def collect_wildberries_pages(
                     "note": "Preliminary operational data; use itemized realization reports for finance.",
                 }
             elif is_order_feed:
-                page, fetched_at = fetch_page_with_retry(
-                    lambda page_offset=int(cursor["offset"]), page_snapshot=cursor.get("snapshot_time"): client.fetch_order_feed_page(
-                        params["start"],
-                        params["end"],
-                        offset=page_offset,
-                        limit=int(initial_limit),
-                        snapshot_time=page_snapshot,
-                        nm_ids=params["nm_ids"],
-                        subject_ids=params["subject_ids"],
-                        brand_names=params["brand_names"],
-                        tag_ids=params["tag_ids"],
-                    )
+                page_fetch = partial(
+                    client.fetch_order_feed_page,
+                    params["start"],
+                    params["end"],
+                    offset=int(cursor["offset"]),
+                    limit=int(initial_limit),
+                    snapshot_time=cursor.get("snapshot_time"),
+                    nm_ids=params["nm_ids"],
+                    subject_ids=params["subject_ids"],
+                    brand_names=params["brand_names"],
+                    tag_ids=params["tag_ids"],
                 )
+                page, fetched_at = fetch_page_with_retry(page_fetch)
                 if cursor["offset"] > 0 and page.snapshot_time != cursor.get("snapshot_time"):
                     raise WildberriesAPIError(
                         200,
