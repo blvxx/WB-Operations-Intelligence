@@ -9,6 +9,10 @@ from wbops.analytics import get_daily_sales, get_reconciliation, get_stock_risks
 from wbops.collection_audit import audit_collection_integrity
 from wbops.db import DEFAULT_DB_PATH, get_summary, init_db
 from wbops.source_status import get_source_status
+from wbops.source_inventory import (
+    get_source_stock_summary,
+    list_source_stock_scopes,
+)
 
 st.set_page_config(page_title="WB Operations Intelligence", page_icon="📦", layout="wide")
 init_db()
@@ -228,6 +232,125 @@ with st.expander("Детализация источников и канонич�
         "Raw API staging и типизированный Order Feed landing не считаются каноническими данными. "
         "Order Feed landing сохраняет исходные поля и карантин; автоматический mapper в продажи/заказы/остатки ещё не реализован."
     )
+
+
+st.divider()
+st.subheader("Складские данные из API Wildberries")
+st.caption(
+    "Отдельный read-only обзор типизированных выгрузок. Эти показатели не меняют "
+    "канонические остатки и не являются бухгалтерской сверкой."
+)
+
+stock_scopes = list_source_stock_scopes(DEFAULT_DB_PATH)
+if not stock_scopes:
+    st.info(
+        "Завершённых выгрузок складских отчётов пока нет. "
+        "Сначала запусти wbops wb-collect для одного из складских источников."
+    )
+else:
+    selected_stock_scope = st.selectbox(
+        "Профиль выгрузки",
+        options=stock_scopes,
+        help="Локальный несекретный псевдоним, указанный в --account-scope.",
+        key="source_stock_account_scope",
+    )
+    stock_summary = get_source_stock_summary(
+        DEFAULT_DB_PATH, account_scope=selected_stock_scope
+    )
+    stock_status_labels = {
+        "complete": "Полная по локальным проверкам",
+        "previous_complete_available": "Показана предыдущая завершённая выгрузка",
+        "no_complete_collection": "Нет завершённой выгрузки",
+        "not_collected": "Нет выгрузки",
+        "typed_landing_missing": "Нет типизированного слоя",
+        "integrity_mismatch": "Ошибка целостности",
+        "quarantined_rows": "Есть строки в карантине",
+        "duplicate_rows": "Есть повторяющиеся товаро-складские ключи",
+    }
+    stock_table = []
+    for item in stock_summary["sources"]:
+        stock_table.append(
+            {
+                "Источник": item["label"],
+                "Состояние": stock_status_labels.get(item["status"], item["status"]),
+                "Страниц": item["page_count"],
+                "Строк": item["row_count"],
+                "Проверено": item["validated_count"],
+                "Карантин": item["quarantined_count"],
+                "Товаров": item["distinct_product_count"],
+                "Размеров": item["distinct_variant_count"],
+                "Складов": item["distinct_warehouse_count"],
+                item["quantity_label"]: (
+                    item["quantity_total"]
+                    if item["quantity_total"] is not None
+                    else "Не рассчитывается"
+                ),
+                "Проверенная часть, шт.": item["validated_quantity_subtotal"],
+            }
+        )
+    st.dataframe(
+        pd.DataFrame(stock_table),
+        use_container_width=True,
+        hide_index=True,
+    )
+    for item in stock_summary["sources"]:
+        st.caption(f"**{item['label']}.** {item['meaning']}")
+        if item["status"] == "previous_complete_available":
+            st.warning(
+                f"{item['label']}: есть более новая незавершённая попытка "
+                f"({item['latest_attempt_status']}). Показана предыдущая завершённая "
+                "выгрузка; полный итог временно скрыт."
+            )
+        elif item["status"] == "no_complete_collection":
+            st.warning(
+                f"{item['label']}: последний проход не завершён "
+                f"({item['latest_attempt_status']}). Полный итог недоступен."
+            )
+        elif item["status"] == "quarantined_rows":
+            st.warning(
+                f"{item['label']}: {item['quarantined_count']} строк отправлено "
+                "в карантин. Показана только сумма проверенной части; полный итог скрыт."
+            )
+        elif item["status"] == "duplicate_rows":
+            st.warning(
+                f"{item['label']}: найдены повторяющиеся ключи товар / размер / склад. "
+                "Итоговая сумма скрыта, чтобы не завысить количество."
+            )
+        elif item["status"] == "integrity_mismatch":
+            st.error(
+                f"{item['label']}: счётчики коллектора, raw staging и typed landing "
+                "не совпадают. Итоговая сумма скрыта."
+            )
+        elif item["status"] == "typed_landing_missing":
+            st.warning(
+                f"{item['label']}: типизированный слой отсутствует. "
+                "Повторно загрузи выгрузку через stage-wb с --account-scope."
+            )
+        if item["status"] == "complete":
+            st.caption(
+                f"Проверенный локально диапазон получения: {item['observed_from']} — "
+                f"{item['observed_to']}. Фильтр по nmId: "
+                f"{'включён (' + str(item['filter_item_count']) + ')' if item['filter_applied'] else 'не задан'}."
+            )
+        if item["source"] == "wildberries_analytics_wb_warehouses":
+            if item["transit_metrics_complete"]:
+                st.caption(
+                    f"Отдельно в пути к покупателям: {item['in_way_to_client_total']:,} шт.; "
+                    f"возвращается от покупателей: {item['in_way_from_client_total']:,} шт."
+                    .replace(",", " ")
+                )
+            elif item["status"] == "complete":
+                st.caption(
+                    "Транзитные поля отсутствуют хотя бы в одной проверенной строке; "
+                    "их полный итог не показывается."
+                )
+    st.caption(
+        "Важно: завершённый проход подтверждает целостность локального журнала и landing-слоя, "
+        "но offset-выгрузка остатков не является атомарным снимком Wildberries. "
+        "Повторяющиеся ключи и карантин блокируют полный итог. Эти значения не записываются "
+        "в stock_snapshots.on_hand и не участвуют в канонических KPI или сверке."
+    )
+
 
 if canonical["origin"] == "synthetic_demo":
     st.info("DEMO MODE · Все значения синтетические и не относятся к реальному кабинету продавца.")

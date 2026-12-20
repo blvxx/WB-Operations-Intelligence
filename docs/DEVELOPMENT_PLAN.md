@@ -19,6 +19,7 @@
 - [ ] Preserve raw page bytes/hash alongside normalized records for traceability.
 - [x] Add bounded, report-only schema diagnostics for unknown fields, unobserved documented fields and non-null JSON type variations. Incomplete samples are marked; absence is not treated as a required-field error.
 - [x] Add typed source landings for Statistics orders/sales and WB/seller stock reports. The projections preserve `srid` / `saleID`, Moscow-time source strings, source financial fields and buyer-available/transit quantity metrics; invalid rows are quarantined and canonical tables remain untouched.
+- [x] Add a local read-only stock-summary view for completed WB / seller warehouse collections. Publish full totals only when cursor, raw staging, typed landing and row counts agree; withhold totals for quarantined rows, duplicate item/warehouse keys or a newer incomplete query. Keep source quantities out of canonical physical on-hand and KPI tables.
 - [ ] Normalize only after mapping rules and timestamp/quantity semantics are documented.
 - [ ] Reconcile normalized totals against the raw-page source manifest.
 
