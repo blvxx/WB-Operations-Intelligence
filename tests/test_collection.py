@@ -790,7 +790,7 @@ def test_collection_summary_marks_old_in_progress_run_as_interrupted(tmp_path, m
 
     summary = get_collection_summary(
         database,
-        now=datetime.now(UTC) + timedelta(minutes=20),
+        now=clock.now() + timedelta(minutes=20),
     )
     latest = summary["latest_by_source"][0]
     assert latest["status"] == "in_progress"
