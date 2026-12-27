@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -67,7 +68,16 @@ def _amount(value: Any, label: str) -> float:
         raise ValueError(f"{label}: expected a number") from exc
     if not parsed.is_finite() or parsed < 0:
         raise ValueError(f"{label}: must be a finite non-negative number")
-    return round(float(parsed), 2)
+    try:
+        converted = float(parsed)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError(f"{label}: exceeds the supported numeric range") from exc
+    if not math.isfinite(converted):
+        raise ValueError(f"{label}: exceeds the supported finite numeric range")
+    rounded = round(converted, 2)
+    if not math.isfinite(rounded):
+        raise ValueError(f"{label}: exceeds the supported finite numeric range")
+    return rounded
 
 
 def _valid_date(value: Any, label: str, date_only: bool = False) -> str:
@@ -85,7 +95,31 @@ def _valid_date(value: Any, label: str, date_only: bool = False) -> str:
     return text
 
 
+def _normalize_sku_values(data: Any) -> Any:
+    """Trim SKU whitespace consistently without mutating the caller's dataset."""
+    if not isinstance(data, dict):
+        return data
+    normalized = dict(data)
+    for table in TABLES:
+        rows = data.get(table)
+        if not isinstance(rows, list):
+            continue
+        normalized_rows = []
+        for row in rows:
+            if not isinstance(row, dict):
+                normalized_rows.append(row)
+                continue
+            normalized_row = dict(row)
+            sku = normalized_row.get("sku")
+            if isinstance(sku, str):
+                normalized_row["sku"] = sku.strip()
+            normalized_rows.append(normalized_row)
+        normalized[table] = normalized_rows
+    return normalized
+
+
 def validate_dataset(data: dict[str, list[dict[str, Any]]]) -> None:
+    data = _normalize_sku_values(data)
     if not isinstance(data, dict):
         raise ValueError("Dataset must be a JSON object containing table lists")
     for table in TABLES:
@@ -167,6 +201,7 @@ def load_dataset(
     manifest: dict[str, Any] | None = None,
     db_path: str | Path | None = None,
 ) -> dict[str, Any]:
+    data = _normalize_sku_values(data)
     validate_dataset(data)
     if manifest is not None and not isinstance(manifest, dict):
         raise ValueError("manifest must be a JSON object")
