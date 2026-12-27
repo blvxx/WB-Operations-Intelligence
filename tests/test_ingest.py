@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -162,3 +163,41 @@ def test_ingestion_rejects_date_only_value_for_timestamp_fields(tmp_path):
     data["sales"][0]["occurred_at"] = "2026-12-17"
     with pytest.raises(ValueError, match="ISO-8601 datetime"):
         load_dataset(data, manifest, tmp_path / "date-only-event.db")
+
+
+def test_sku_whitespace_is_normalized_for_products_and_all_references(tmp_path):
+    from wbops.db import connect
+
+    data, manifest = build_demo_dataset()
+    for table in ("products", "sales", "orders", "stock_snapshots", "inventory_movements"):
+        for row in data[table]:
+            row["sku"] = f"  {row['sku']}  "
+
+    db_path = tmp_path / "normalized-skus.db"
+    load_dataset(data, manifest, db_path)
+
+    with connect(db_path) as connection:
+        for table in ("products", "sales", "orders", "stock_snapshots", "inventory_movements"):
+            values = [row["sku"] for row in connection.execute(f"SELECT DISTINCT sku FROM {table}")]
+            assert values
+            assert all(value == value.strip() for value in values)
+
+
+def test_ingestion_rejects_duplicate_skus_after_whitespace_normalization(tmp_path):
+    data, manifest = build_demo_dataset()
+    duplicate = dict(data["products"][0])
+    duplicate["sku"] = f"  {duplicate['sku']}  "
+    data["products"].append(duplicate)
+
+    with pytest.raises(ValueError, match="Duplicate product SKU"):
+        load_dataset(data, manifest, tmp_path / "duplicate-normalized-sku.db")
+
+
+@pytest.mark.parametrize("amount", [Decimal("1e10000"), float("inf")])
+def test_ingestion_rejects_amounts_outside_finite_float_range(tmp_path, amount):
+    data, manifest = build_demo_dataset()
+    data["sales"][0]["amount"] = amount
+
+    with pytest.raises(ValueError, match="finite|numeric range"):
+        load_dataset(data, manifest, tmp_path / "out-of-range-amount.db")
+
